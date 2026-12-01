@@ -1076,6 +1076,16 @@ let plans = [[], []];
 let schedules = [[], []];
 let mealStatuses = [Array(14).fill("pending"), Array(14).fill("pending")];
 const TRACKING_KEY = "meal-planner-two-week-progress-v1";
+const SHOPPING_KEY = "yes-chef-shopping-checks-v1";
+let shoppingChecks = {};
+try { shoppingChecks = JSON.parse(localStorage.getItem(SHOPPING_KEY) || "{}"); } catch { shoppingChecks = {}; }
+function shoppingCheckbox(key, label) {
+  const check=document.createElement("input"); check.type="checkbox";
+  check.checked=Boolean(shoppingChecks[key]); check.setAttribute("aria-label",label);
+  check.addEventListener("change",()=>{shoppingChecks[key]=check.checked;try{localStorage.setItem(SHOPPING_KEY,JSON.stringify(shoppingChecks));}catch{};check.closest("li")?.classList.toggle("is-purchased",check.checked);});
+  return check;
+}
+
 let weekPools = [[], []];
 let weekPurchases = [new Map(), new Map()];
 let weekLeftovers = [new Map(), new Map()];
@@ -1213,6 +1223,22 @@ function saveProgress() {
     }));
   } catch (error) { console.warn('Could not save meal progress', error); }
 }
+function swapCalendarSlots(fromWeek,fromIndex,toWeek,toIndex) {
+  if(fromWeek===toWeek && fromIndex===toIndex)return;
+  if(mealStatuses[fromWeek][fromIndex]==='eaten' || mealStatuses[toWeek][toIndex]==='eaten') {
+    setStatus('Uncheck Eaten on both meals before swapping.');return;
+  }
+  if(fromWeek!==toWeek){
+    setStatus('Swap meals within the same week. Cross-week swaps would change the recipes and shopping quantities for both weeks.');return;
+  }
+  const temp=schedules[fromWeek][fromIndex];
+  schedules[fromWeek][fromIndex]=schedules[toWeek][toIndex];
+  schedules[toWeek][toIndex]=temp;
+  const status=mealStatuses[fromWeek][fromIndex];
+  mealStatuses[fromWeek][fromIndex]=mealStatuses[toWeek][toIndex];
+  mealStatuses[toWeek][toIndex]=status;
+  saveProgress();renderCalendar();setStatus('Meals swapped! Both calendar slots have been updated.');
+}
 function updateCalendarSlot(week, index, value) {
   if (mealStatuses[week][index] === 'eaten') {
     setStatus('Uncheck Eaten before changing this slot.'); renderCalendar(); return;
@@ -1249,6 +1275,21 @@ function updateMealStatus(week,index, status) {
   setStatus(status === 'skipped' ? 'Meal skipped: its portion is still available to schedule elsewhere.' :
     status === 'eaten' ? 'Meal marked eaten. Remaining portions updated.' : 'Meal returned to pending.');
 }
+function openSwapPicker(week,index) {
+  const existing=document.getElementById('swap-dialog');if(existing)existing.remove();
+  const overlay=document.createElement('div');overlay.id='swap-dialog';overlay.className='swap-overlay';
+  const panel=document.createElement('div');panel.className='swap-dialog';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','Swap scheduled meals');
+  const title=document.createElement('h3');title.textContent='Swap meals';
+  const description=document.createElement('p');description.textContent=`Move ${DAYS[Math.floor(index/2)]} ${SLOT_NAMES[index%2]} to another slot in Week ${week+1}. Both meals will trade places.`;
+  const label=document.createElement('label');label.textContent='Swap with';
+  const picker=document.createElement('select');picker.setAttribute('aria-label','Choose destination day and meal');
+  for(let i=0;i<14;i++) {if(i===index)continue;const option=document.createElement('option');option.value=String(i);const chosen=schedules[week][i];option.textContent=`${DAYS[Math.floor(i/2)]} ${SLOT_NAMES[i%2]} — ${chosen===null?'Open slot':plans[week][chosen].meal.strMeal}`;picker.append(option);}
+  label.append(picker);
+  const actions=document.createElement('div');actions.className='swap-actions';
+  const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';cancel.addEventListener('click',()=>overlay.remove());
+  const confirm=document.createElement('button');confirm.type='button';confirm.textContent='Confirm swap';confirm.className='swap-confirm';confirm.addEventListener('click',()=>{overlay.remove();swapCalendarSlots(week,index,week,Number(picker.value));});
+  actions.append(cancel,confirm);panel.append(title,description,label,actions);overlay.append(panel);overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});document.body.append(overlay);picker.focus();
+}
 function renderCalendar() {
   const host=$('two-week-calendar');
   const active=host.dataset.activeWeek || '1';
@@ -1274,6 +1315,7 @@ function renderCalendar() {
         plans[w].forEach((entry,j)=>{const opt=document.createElement('option');opt.value=String(j);opt.textContent=entry.meal.strMeal;select.append(opt)});
         select.value=chosen===null?'':String(chosen);select.disabled=status==='eaten';
         select.addEventListener('change',()=>updateCalendarSlot(w,i,select.value));slot.append(select);
+        const swap=document.createElement('button');swap.type='button';swap.className='swap-button';swap.textContent='Swap with…';swap.addEventListener('click',()=>openSwapPicker(w,i));slot.append(swap);
         if(chosen!==null){
           const first=schedules[w].findIndex((v,k)=>v===chosen&&mealStatuses[w][k]!=='skipped')===i;
           const hint=document.createElement('span');hint.className='slot-hint';hint.textContent=first?'Suggested cook day':'Leftover portion';slot.append(hint);
@@ -1356,7 +1398,7 @@ function renderShopping() {
     const li=document.createElement('li');const heading=document.createElement('strong');heading.textContent=`Week ${w+1} purchases`;li.append(heading);
     const ul=document.createElement('ul');
     for(const item of [...weekPurchases[w].values()].sort((a,b)=>a.name.localeCompare(b.name))) {
-      const line=document.createElement('li');line.textContent=`${item.name}: ${formatQuantity(item)}`;ul.append(line);
+      const line=document.createElement('li');const key=`measured:${w}:${keyFor(item.name,item)}`;const check=shoppingCheckbox(key,`Purchased ${item.name}`);const label=document.createElement('span');label.textContent=`${item.name}: ${formatQuantity(item)}`;line.className='shopping-entry';line.classList.toggle('is-purchased',check.checked);line.append(check,label);ul.append(line);
     }
     if(!ul.children.length){const line=document.createElement('li');line.textContent='No measured purchases needed';ul.append(line);}
     li.append(ul);host.append(li);
@@ -1375,7 +1417,7 @@ function renderShopping() {
       const list=document.createElement('ul');list.className='unknown-list';
       for(const item of items){
         const li=document.createElement('li');
-        const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label',`Purchased ${item.name} for ${item.recipe}`);
+        const check=shoppingCheckbox(`unknown:${week}:${item.name}:${item.recipe}`,`Purchased ${item.name} for ${item.recipe}`);li.classList.toggle('is-purchased',check.checked);
         const content=document.createElement('span');
         const strong=document.createElement('strong');strong.textContent=item.name;
         const recipe=document.createElement('small');recipe.textContent=`${item.recipe} · ${item.servings} planned serving(s) · Original: ${item.original}`;
@@ -1410,7 +1452,7 @@ async function generateTwoWeeks(random=false) {
 function resetTwoWeeks() {
   if(isGenerating)return;
   insightCandidatePool=[];plans=[[],[]];schedules=[[],[]];mealStatuses=[Array(14).fill("pending"),Array(14).fill("pending")];
-  try { localStorage.removeItem(TRACKING_KEY); } catch {}
+  try { localStorage.removeItem(TRACKING_KEY);localStorage.removeItem(SHOPPING_KEY); } catch {} shoppingChecks={};
   weekPurchases=[new Map(),new Map()];weekLeftovers=[new Map(),new Map()];
   $('ingredient-input').value='';$('two-week-calendar').replaceChildren();$('grocery-list').replaceChildren();
   renderTwoWeekInsights();setStatus('Choose ingredients and generate your two-week plan.');
