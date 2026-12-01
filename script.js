@@ -1310,11 +1310,10 @@ function renderCalendar() {
         const i=d*2+t,chosen=schedules[w][i],status=mealStatuses[w][i];
         const slot=document.createElement('div');slot.className='meal-slot'+(chosen===null?' is-open':'')+(status==='eaten'?' is-eaten':'')+(status==='skipped'?' is-skipped':'');
         const name=document.createElement('span');name.className='slot-label';name.textContent=SLOT_NAMES[t];slot.append(name);
-        const select=document.createElement('select');select.className='slot-meal';select.setAttribute('aria-label',`${day} ${SLOT_NAMES[t]} week ${w+1}`);
-        const blank=document.createElement('option');blank.value='';blank.textContent='+ Add meal';select.append(blank);
-        plans[w].forEach((entry,j)=>{const opt=document.createElement('option');opt.value=String(j);opt.textContent=entry.meal.strMeal;select.append(opt)});
-        select.value=chosen===null?'':String(chosen);select.disabled=status==='eaten';
-        select.addEventListener('change',()=>updateCalendarSlot(w,i,select.value));slot.append(select);
+        const mealName=document.createElement('div');
+        mealName.className='slot-meal-name';
+        mealName.textContent=chosen===null?'Open slot':plans[w][chosen].meal.strMeal;
+        slot.append(mealName);
         const swap=document.createElement('button');swap.type='button';swap.className='swap-button';swap.textContent='Swap with…';swap.addEventListener('click',()=>openSwapPicker(w,i));slot.append(swap);
         if(chosen!==null){
           const first=schedules[w].findIndex((v,k)=>v===chosen&&mealStatuses[w][k]!=='skipped')===i;
