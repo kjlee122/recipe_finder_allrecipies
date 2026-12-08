@@ -251,7 +251,7 @@ async function buildRecipePool(ingredients, limit) {
   const all = await loadRecipeDatabase();
   const terms = ingredients.flatMap(term => RECIPE_SEARCH_TERMS[term] || [term]);
   const requested = terms.map(t => t.toLowerCase());
-  const candidates = all.filter(recipeEligible).map(meal => {
+  const candidates = all.filter(meal=>recipeEligible(meal) && ChefAccounts.allows(meal)).map(meal => {
     const title = meal.title.toLowerCase();
     const text = meal.ingredients.join(" ").toLowerCase();
     const hits = requested.filter(term => title.includes(term) || text.includes(term)).length;
@@ -1075,8 +1075,8 @@ function renderPlanAnalysis() {
 let plans = [[], []];
 let schedules = [[], []];
 let mealStatuses = [Array(14).fill("pending"), Array(14).fill("pending")];
-const TRACKING_KEY = "meal-planner-two-week-progress-v1";
-const SHOPPING_KEY = "yes-chef-shopping-checks-v1";
+const TRACKING_KEY = "meal-planner-two-week-progress-v1-" + ChefAccounts.current().id;
+const SHOPPING_KEY = "yes-chef-shopping-checks-v1-" + ChefAccounts.current().id;
 let shoppingChecks = {};
 try { shoppingChecks = JSON.parse(localStorage.getItem(SHOPPING_KEY) || "{}"); } catch { shoppingChecks = {}; }
 function shoppingCheckbox(key, label) {
@@ -1275,20 +1275,99 @@ function updateMealStatus(week,index, status) {
   setStatus(status === 'skipped' ? 'Meal skipped: its portion is still available to schedule elsewhere.' :
     status === 'eaten' ? 'Meal marked eaten. Remaining portions updated.' : 'Meal returned to pending.');
 }
+function refreshPlanPurchases() {
+  unknownQuantities=[];
+  const first=buyForWeek(plans[0],new Map(),1);
+  weekPurchases[0]=first.purchases;weekLeftovers[0]=first.remaining;
+  const second=buyForWeek(plans[1],first.remaining,2);
+  weekPurchases[1]=second.purchases;weekLeftovers[1]=second.remaining;
+  saveProgress();renderCalendar();renderShopping();renderTwoWeekInsights();
+}
+function replacementCandidates(week,recipeIndex) {
+  const original=plans[week][recipeIndex];
+  if(!original)return [];
+  const excluded=[...($('exclude-input')?.value||'').split(','),...(ChefAccounts.current().exclusions||[])]
+    .map(x=>normalizeIngredient(x.trim())).filter(Boolean);
+  const used=new Set(plans.flat().map(x=>String(x.meal.idMeal)));
+  const permitted=meal=>{
+    if(!ChefAccounts.allows(meal)||!Number.isInteger(meal.servings)||meal.servings<=0||meal.servings>100)return false;
+    const text=[meal.strMeal,...(meal.ingredients||[]),...getIngredients(meal).map(x=>x.name)].join(' ').toLowerCase();
+    return !excluded.some(term=>new RegExp('(^|[^a-z])'+escapeRegex(term)+'(?:s|es)?([^a-z]|$)','i').test(text));
+  };
+  const base=insightCandidatePool.length?insightCandidatePool:recipePool;
+  const others=plans.flat().filter(x=>x!==original).map(x=>x.meal);
+  const oldNames=ingredientNames(original.meal);
+  return base.filter(meal=>!used.has(String(meal.idMeal))&&permitted(meal)).map(meal=>{
+    const names=ingredientNames(meal);
+    const overlap=[...names].filter(name=>oldNames.has(name)).length;
+    const reuse=[...names].filter(name=>others.some(x=>ingredientNames(x).has(name))).length;
+    const family=meal.mealFamily===original.meal.mealFamily?3:0;
+    const score=scoreRecipeSuitability(meal)+overlap*2+reuse*3+family;
+    return {meal,score};
+  }).sort((a,b)=>b.score-a.score).slice(0,15);
+}
+function replacePlannedRecipe(week,recipeIndex,meal) {
+  if(plans[week].some((x,j)=>j!==recipeIndex&&String(x.meal.idMeal)===String(meal.idMeal)) ||
+     plans[1-week].some(x=>String(x.meal.idMeal)===String(meal.idMeal))) {
+    setStatus('That recipe is already in your two-week plan.');return;
+  }
+  if(schedules[week].some((j,i)=>j===recipeIndex&&mealStatuses[week][i]==='eaten')) {
+    setStatus('This recipe has already been marked eaten. Uncheck Eaten on its servings before replacing it.');return;
+  }
+  plans[week][recipeIndex]={...plans[week][recipeIndex],meal};
+  refreshPlanPurchases();
+  setStatus(`Replaced with ${meal.strMeal}. Your calendar, grocery lists and insights have been updated.`);
+}
 function openSwapPicker(week,index) {
   const existing=document.getElementById('swap-dialog');if(existing)existing.remove();
   const overlay=document.createElement('div');overlay.id='swap-dialog';overlay.className='swap-overlay';
-  const panel=document.createElement('div');panel.className='swap-dialog';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','Swap scheduled meals');
-  const title=document.createElement('h3');title.textContent='Swap meals';
-  const description=document.createElement('p');description.textContent=`Move ${DAYS[Math.floor(index/2)]} ${SLOT_NAMES[index%2]} to another slot in Week ${week+1}. Both meals will trade places.`;
+  const panel=document.createElement('div');panel.className='swap-dialog';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','Change scheduled meal');
+  const title=document.createElement('h3');title.textContent='Change meal';
+  const description=document.createElement('p');description.textContent=`${DAYS[Math.floor(index/2)]} ${SLOT_NAMES[index%2]} · Week ${week+1}`;
+  const mode=document.createElement('div');mode.className='swap-mode';
+  const rearrange=document.createElement('button');rearrange.type='button';rearrange.textContent='Swap calendar days';
+  const discover=document.createElement('button');discover.type='button';discover.textContent='Find a similar recipe';
+  mode.append(rearrange,discover);
   const label=document.createElement('label');label.textContent='Swap with';
-  const picker=document.createElement('select');picker.setAttribute('aria-label','Choose destination day and meal');
-  for(let i=0;i<14;i++) {if(i===index)continue;const option=document.createElement('option');option.value=String(i);const chosen=schedules[week][i];option.textContent=`${DAYS[Math.floor(i/2)]} ${SLOT_NAMES[i%2]} — ${chosen===null?'Open slot':plans[week][chosen].meal.strMeal}`;picker.append(option);}
-  label.append(picker);
+  const picker=document.createElement('select');picker.setAttribute('aria-label','Choose meal');label.append(picker);
+  const note=document.createElement('p');note.className='input-note';
   const actions=document.createElement('div');actions.className='swap-actions';
   const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';cancel.addEventListener('click',()=>overlay.remove());
-  const confirm=document.createElement('button');confirm.type='button';confirm.textContent='Confirm swap';confirm.className='swap-confirm';confirm.addEventListener('click',()=>{overlay.remove();swapCalendarSlots(week,index,week,Number(picker.value));});
-  actions.append(cancel,confirm);panel.append(title,description,label,actions);overlay.append(panel);overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});document.body.append(overlay);picker.focus();
+  const confirm=document.createElement('button');confirm.type='button';confirm.className='swap-confirm';
+  let currentMode='calendar',candidates=[];
+  function setMode(next){
+    currentMode=next;picker.replaceChildren();
+    rearrange.classList.toggle('is-selected',next==='calendar');discover.classList.toggle('is-selected',next==='similar');
+    if(next==='calendar'){
+      label.firstChild.textContent='Swap with';
+      for(let i=0;i<14;i++) {if(i===index)continue;const option=document.createElement('option');option.value=String(i);const chosen=schedules[week][i];option.textContent=`${DAYS[Math.floor(i/2)]} ${SLOT_NAMES[i%2]} — ${chosen===null?'Open slot':plans[week][chosen].meal.strMeal}`;picker.append(option)}
+      note.textContent='Exchange two calendar slots without changing your grocery list.';
+      confirm.textContent='Confirm swap';
+    }else{
+      label.firstChild.textContent='Suggested replacements';
+      const chosen=schedules[week][index];
+      candidates=chosen===null?[]:replacementCandidates(week,chosen);
+      for(let i=0;i<candidates.length;i++){
+        const opt=document.createElement('option');opt.value=String(i);opt.textContent=`${mealIcon(candidates[i].meal)} ${candidates[i].meal.strMeal}`;picker.append(opt);
+      }
+      note.textContent=candidates.length?'Suggestions favor ingredient overlap, reuse and familiar recipes. Replacing a recipe updates every serving of that recipe in this week and recalculates shopping.':'No suitable replacements available. Try generating a plan with fewer exclusions.';
+      confirm.textContent='Replace recipe';
+    }
+    confirm.disabled=!picker.options.length;
+  }
+  rearrange.addEventListener('click',()=>setMode('calendar'));
+  discover.addEventListener('click',()=>setMode('similar'));
+  confirm.addEventListener('click',()=>{
+    if(!picker.options.length)return;
+    if(currentMode==='calendar') {overlay.remove();swapCalendarSlots(week,index,week,Number(picker.value));return;}
+    const chosen=schedules[week][index];const candidate=candidates[Number(picker.value)];
+    if(chosen===null||!candidate)return;
+    overlay.remove();replacePlannedRecipe(week,chosen,candidate.meal);
+  });
+  actions.append(cancel,confirm);panel.append(title,description,mode,label,note,actions);overlay.append(panel);
+  overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove()});
+  overlay.addEventListener('keydown',e=>{if(e.key==='Escape')overlay.remove()});
+  document.body.append(overlay);setMode('calendar');rearrange.focus();
 }
 // Lightweight meal illustrations; no external image service or tracking.
 function mealIcon(meal) {
@@ -1330,6 +1409,7 @@ function renderCalendar() {
         slot.addEventListener('dragover',e=>{if(draggingMeal&&draggingMeal.week===w&&draggingMeal.index!==i&&status!=='eaten'){e.preventDefault();e.dataTransfer.dropEffect='move';slot.classList.add('drop-target');}});
         slot.addEventListener('dragleave',()=>slot.classList.remove('drop-target'));
         slot.addEventListener('drop',e=>{e.preventDefault();slot.classList.remove('drop-target');const from=draggingMeal;draggingMeal=null;if(from&&from.week===w&&from.index!==i)swapCalendarSlots(from.week,from.index,w,i);});
+        if(chosen!==null){const fav=document.createElement('button');fav.type='button';fav.className='favorite-button';fav.textContent=ChefAccounts.favorites().includes(String(plans[w][chosen].meal.idMeal))?'★ Saved':'☆ Favorite';fav.addEventListener('click',()=>{const result=ChefAccounts.toggleFavorite(plans[w][chosen].meal);setStatus(result.message);ChefAccounts.refresh();renderCalendar()});slot.append(fav)}
         const swap=document.createElement('button');swap.type='button';swap.className='swap-button';swap.textContent='⇄ Swap';swap.addEventListener('click',()=>openSwapPicker(w,i));slot.append(swap);
         if(chosen!==null) {
           const details=document.createElement('details');details.className='meal-more';
@@ -1447,7 +1527,8 @@ async function generateTwoWeeks(random=false) {
   setStatus('Generating Week 1, calculating purchases, then planning Week 2...');
   try {
     const pool=await buildRecipePool(requested,120);
-    const excluded=$('exclude-input').value.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
+    recipePool=pool;
+    const excluded=[...$('exclude-input').value.split(','),...ChefAccounts.current().exclusions].map(x=>x.trim().toLowerCase()).filter(Boolean);
     const aliases=excluded.flatMap(x=>[x,normalizeIngredient(x)]).filter(Boolean);
     const isExcluded=meal=>{
       const ingredients=(meal.ingredients||[]).map(x=>String(x).toLowerCase());
@@ -1457,7 +1538,7 @@ async function generateTwoWeeks(random=false) {
         return ingredients.some(x=>pattern.test(x))||names.some(x=>pattern.test(x))||pattern.test(meal.strMeal||'');
       });
     };
-    const valid=pool.filter(m=>Number.isInteger(m.servings)&&m.servings>0&&m.servings<=100&&!isExcluded(m));
+    const valid=pool.filter(m=>ChefAccounts.allows(m)&&Number.isInteger(m.servings)&&m.servings>0&&m.servings<=100&&!isExcluded(m));
     if(valid.length<counts[0].length+counts[1].length)throw Error('Not enough matching recipes after exclusions. Try fewer restrictions or different preferred ingredients.');
     preferredIngredients=requested;unknownQuantities=[];insightCandidatePool=valid;
     plans[0]=selectWeek(valid,counts[0],new Map());
@@ -1503,3 +1584,6 @@ $('reset-button').addEventListener('click',resetTwoWeeks);
     setStatus('Your saved meal schedule and eaten/skipped progress were restored.');
   } catch(error) { console.warn('Unable to restore saved meal plan',error); }
 })();
+
+ChefAccounts.init();
+loadRecipeDatabase().then(data=>{window.ChefRecipeLookup=new Map(data.map(m=>[String(m.id),m]));ChefAccounts.refresh()}).catch(()=>{});

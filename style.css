@@ -29,3 +29,9 @@ input[type=text],input[type=number],select{background:white;color:var(--ink);bor
 @media(max-width:1050px){.week-calendar-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:650px){.week-calendar-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.meal-slot{min-height:130px}}
 @media(max-width:360px){.week-calendar-grid{grid-template-columns:1fr}}
+
+/* Account and favorites */
+.account-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin:1rem 0}.account-card{background:#f7faf6;border:1px solid var(--line);border-radius:16px;padding:1rem;margin-bottom:1rem}.account-card h3{margin:.2rem 0 .8rem}.account-card label{display:block;font-weight:650;margin:.7rem 0 .3rem}.account-card input,.account-card select,.account-card textarea{display:block;width:100%;max-width:100%;border:1px solid #cbd9ce;border-radius:10px;padding:.65rem;background:white;color:var(--ink);font:inherit}.account-card button,.favorite-button{border:0;border-radius:9px;background:#e6eee5;color:#2c5e43;padding:.45rem .7rem;font-weight:700;margin-top:.5rem}.account-card small{display:block;color:var(--muted);margin-top:.4rem}.account-card ul{padding-left:1.2rem}.account-card li{margin:.5rem 0}.account-card li button{margin-left:1rem}.favorite-button{font-size:.7rem;margin-top:.1rem}.input-note{font-size:.85rem}@media(max-width:650px){.account-grid{grid-template-columns:1fr}}
+
+.diet-disclaimer{background:#fff4e9;border:1px solid #e8cbb1;border-radius:12px;padding:.9rem 1rem;color:#654733;font-size:.88rem}
+.swap-mode{display:flex;gap:.5rem;margin:1rem 0;flex-wrap:wrap}.swap-mode button{border:1px solid #cbd9ce;background:#f7faf6;color:#315d44;border-radius:9px;padding:.55rem .75rem;font-weight:700}.swap-mode button.is-selected{background:#386c55;color:#fff;border-color:#386c55}.swap-dialog .input-note{font-size:.8rem;line-height:1.45}.swap-dialog .swap-confirm:disabled{opacity:.5;cursor:not-allowed}

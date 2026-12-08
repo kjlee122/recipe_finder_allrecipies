@@ -10,7 +10,7 @@
 
   <title>Yes Chef!</title>
 
-  <link rel="stylesheet" href="style.css?v=refresh-8">
+  <link rel="stylesheet" href="style.css?v=accounts-2-refresh-8">
 </head>
 
 <body>
@@ -30,6 +30,7 @@
     <button class="app-tab" type="button" data-tab="week2">Week 2</button>
     <button class="app-tab" type="button" data-tab="groceries">Grocery list</button>
     <button class="app-tab" type="button" data-tab="insights">Insights</button>
+    <button class="app-tab" type="button" data-tab="account">Account</button>
   </nav>
   <main>
 
@@ -181,6 +182,21 @@
 
     </section>
 
+
+<section class="planner-card app-panel" data-panel="account" hidden>
+  <h2>My kitchen account</h2><p class="input-note">Class demo: profiles are stored only in this browser. No passwords, online sign-in, or payments.</p>
+  <div class="account-grid"><div class="account-card"><h3>Choose a profile</h3>
+  <label for="account-picker">Saved profiles</label><select id="account-picker"></select>
+  <label for="account-name">Create a local profile</label><input id="account-name" type="text" maxlength="40" placeholder="Display name">
+  <button id="account-create" type="button">Create profile</button><p id="account-message" role="status"></p>
+  <label for="account-tier">Demo subscription</label><select id="account-tier"><option value="free">Free — 5 favorites</option><option value="plus">Plus — 25 favorites</option><option value="premium">Premium — unlimited favorites</option></select>
+  <small>Demo only: this does not grant or verify paid access.</small></div>
+  <div class="account-card"><h3>My dietary preferences</h3><p class="diet-disclaimer" role="note"><strong>Dietary safety notice:</strong> Dietary labels and ingredient filters are estimates based on available recipe information. We cannot guarantee that any recipe meets vegan, vegetarian, gluten-free, allergy, or other dietary requirements. Always double-check the original recipe, ingredient packaging, and possible cross-contact before preparing or eating a meal.</p><label for="account-diet">Dietary preference</label>
+  <select id="account-diet"><option value="none">No preference</option><option value="vegan">Vegan</option><option value="vegetarian">Vegetarian</option><option value="gluten-free">Gluten-free</option></select>
+  <label for="account-exclusions">Ingredients to avoid (comma-separated)</label><textarea id="account-exclusions" rows="3" placeholder="e.g. peanuts, mushrooms"></textarea>
+  <button id="account-save" type="button">Save preferences</button><p class="input-note">Diet filters are conservative estimates, not certified allergen screening. Check original recipes and labels.</p></div></div>
+  <div class="account-card"><h3>Favorite recipes <span id="favorite-count"></span></h3><p>Tap ☆ Favorite on a meal in your calendar to save it here.</p><div id="account-favorites"></div></div>
+</section>
   </main>
 
 
@@ -195,8 +211,9 @@
   <!-- JAVASCRIPT -->
 
   <script src="ingredients.js?v=20261201-swap"></script>
-  <script src="script.js?v=refresh-8"></script>
-  <script src="ui.js?v=refresh-8"></script>
+  <script src="account.js?v=accounts-2"></script>
+  <script src="script.js?v=accounts-2"></script>
+  <script src="ui.js?v=accounts-1"></script>
 
 </body>
 </html>
