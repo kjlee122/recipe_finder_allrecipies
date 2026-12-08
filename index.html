@@ -10,7 +10,7 @@
 
   <title>Yes Chef!</title>
 
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=refresh-8">
 </head>
 
 <body>
@@ -54,6 +54,9 @@
         placeholder="e.g. chicken, rice, onion"
       >
 
+      <label for="exclude-input">Ingredients to avoid</label>
+      <input type="text" id="exclude-input" placeholder="e.g. peanuts, shellfish, mushrooms" autocomplete="off">
+      <p class="input-note">Separate with commas. Recipes containing these ingredients will be filtered out. For allergies, always verify the original recipe.</p>
       <div class="planner-settings">
         <p>Plan lunch and dinner for one person (14 slots per week). Each repeat is one serving.</p>
         <div class="week-controls">
@@ -99,7 +102,7 @@
       <h2 id="calendar-heading">Week 1 <span class="subtle-heading">· Your meal calendar</span></h2>
 
       <p>
-        Tap any meal to choose what to eat, mark it eaten, or skip it. Your schedule is a guide — change it anytime.
+        Drag a meal onto another to swap them, or use Swap. Tap More for meal tracking and the recipe link.
       </p>
 
       <div id="two-week-calendar" data-active-week="1"></div>
@@ -192,8 +195,8 @@
   <!-- JAVASCRIPT -->
 
   <script src="ingredients.js?v=20261201-swap"></script>
-  <script src="script.js?v=8"></script>
-  <script src="ui.js?v=8"></script>
+  <script src="script.js?v=refresh-8"></script>
+  <script src="ui.js?v=refresh-8"></script>
 
 </body>
 </html>

@@ -1290,43 +1290,57 @@ function openSwapPicker(week,index) {
   const confirm=document.createElement('button');confirm.type='button';confirm.textContent='Confirm swap';confirm.className='swap-confirm';confirm.addEventListener('click',()=>{overlay.remove();swapCalendarSlots(week,index,week,Number(picker.value));});
   actions.append(cancel,confirm);panel.append(title,description,label,actions);overlay.append(panel);overlay.addEventListener('click',e=>{if(e.target===overlay)overlay.remove();});document.body.append(overlay);picker.focus();
 }
+// Lightweight meal illustrations; no external image service or tracking.
+function mealIcon(meal) {
+  const title=String(meal?.strMeal||'').toLowerCase();
+  const family=String(meal?.mealFamily||meal?.strCategory||'').toLowerCase();
+  const rules=[[/pizza/,'🍕'],[/taco|quesadilla|burrito|enchilada|fajita/,'🌮'],[/burger|sandwich|wrap/,'🥪'],[/spaghetti|pasta|macaroni|lasagna|noodle|ramen/,'🍝'],[/soup|stew|chowder|chili|gumbo/,'🥣'],[/salad/,'🥗'],[/rice|risotto/,'🍚'],[/salmon|fish|shrimp|seafood/,'🐟'],[/chicken|turkey/,'🍗'],[/beef|steak|meatball|meatloaf/,'🥩'],[/pork|bacon|sausage/,'🥓'],[/potato/,'🥔'],[/vegetable|veggie|tofu/,'🥦'],[/egg|omelet/,'🍳']];
+  return rules.find(([re])=>re.test(title))?.[1]||rules.find(([re])=>re.test(family))?.[1]||'🍽️';
+}
+let draggingMeal=null;
 function renderCalendar() {
   const host=$('two-week-calendar');
-  const active=host.dataset.activeWeek || '1';
+  const active=host.dataset.activeWeek||'1';
   host.replaceChildren();host.dataset.activeWeek=active;
-  for(let w=0;w<2;w++){
+  for(let w=0;w<2;w++) {
     const section=document.createElement('section');section.className='calendar-week';
     const eaten=mealStatuses[w].filter((x,i)=>x==='eaten'&&schedules[w][i]!==null).length;
-    const assigned=schedules[w].filter((x,i)=>x!==null&&mealStatuses[w][i]!=='skipped').length;
     const total=plans[w].reduce((n,x)=>n+x.count,0);
     const summary=document.createElement('div');summary.className='calendar-summary';
-    summary.textContent=`${total} servings planned · ${eaten} eaten · ${Math.max(0,total-eaten)} remaining · ${14-assigned} open slots`;
+    summary.textContent=`${eaten} of ${total} meals eaten · Drag meals to rearrange`;
     section.append(summary);
     const grid=document.createElement('div');grid.className='week-calendar-grid';
     DAYS.forEach((day,d)=>{
       const cell=document.createElement('article');cell.className='day-card';
       const label=document.createElement('h3');label.textContent=day;cell.append(label);
-      for(let t=0;t<2;t++){
-        const i=d*2+t,chosen=schedules[w][i],status=mealStatuses[w][i];
+      for(let mealType=0;mealType<2;mealType++) {
+        const i=d*2+mealType,chosen=schedules[w][i],status=mealStatuses[w][i];
         const slot=document.createElement('div');slot.className='meal-slot'+(chosen===null?' is-open':'')+(status==='eaten'?' is-eaten':'')+(status==='skipped'?' is-skipped':'');
-        const name=document.createElement('span');name.className='slot-label';name.textContent=SLOT_NAMES[t];slot.append(name);
-        const mealName=document.createElement('div');
-        mealName.className='slot-meal-name';
-        mealName.textContent=chosen===null?'Open slot':plans[w][chosen].meal.strMeal;
-        slot.append(mealName);
-        const swap=document.createElement('button');swap.type='button';swap.className='swap-button';swap.textContent='Swap with…';swap.addEventListener('click',()=>openSwapPicker(w,i));slot.append(swap);
-        if(chosen!==null){
-          const first=schedules[w].findIndex((v,k)=>v===chosen&&mealStatuses[w][k]!=='skipped')===i;
-          const hint=document.createElement('span');hint.className='slot-hint';hint.textContent=first?'Suggested cook day':'Leftover portion';slot.append(hint);
+        slot.dataset.week=w;slot.dataset.slot=i;
+        const name=document.createElement('span');name.className='slot-label';name.textContent=SLOT_NAMES[mealType];slot.append(name);
+        const hero=document.createElement('div');hero.className='meal-hero';
+        const icon=document.createElement('span');icon.className='meal-icon';icon.textContent=chosen===null?'➕':mealIcon(plans[w][chosen].meal);icon.setAttribute('aria-hidden','true');
+        const mealName=document.createElement('div');mealName.className='slot-meal-name';mealName.textContent=chosen===null?'Open slot':plans[w][chosen].meal.strMeal;
+        hero.append(icon,mealName);slot.append(hero);
+        if(chosen!==null && status!=='eaten') {
+          slot.draggable=true;slot.setAttribute('aria-label',`${day} ${SLOT_NAMES[mealType]}, ${mealName.textContent}. Drag to swap.`);
+          slot.addEventListener('dragstart',e=>{draggingMeal={week:w,index:i};e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',`${w}:${i}`);slot.classList.add('is-dragging');});
+          slot.addEventListener('dragend',()=>{draggingMeal=null;document.querySelectorAll('.drop-target,.is-dragging').forEach(el=>el.classList.remove('drop-target','is-dragging'));});
+        }
+        slot.addEventListener('dragover',e=>{if(draggingMeal&&draggingMeal.week===w&&draggingMeal.index!==i&&status!=='eaten'){e.preventDefault();e.dataTransfer.dropEffect='move';slot.classList.add('drop-target');}});
+        slot.addEventListener('dragleave',()=>slot.classList.remove('drop-target'));
+        slot.addEventListener('drop',e=>{e.preventDefault();slot.classList.remove('drop-target');const from=draggingMeal;draggingMeal=null;if(from&&from.week===w&&from.index!==i)swapCalendarSlots(from.week,from.index,w,i);});
+        const swap=document.createElement('button');swap.type='button';swap.className='swap-button';swap.textContent='⇄ Swap';swap.addEventListener('click',()=>openSwapPicker(w,i));slot.append(swap);
+        if(chosen!==null) {
+          const details=document.createElement('details');details.className='meal-more';
+          const toggle=document.createElement('summary');toggle.textContent='More';details.append(toggle);
           const controls=document.createElement('div');controls.className='slot-actions';
           const check=document.createElement('label');check.className='eaten-check';
-          const box=document.createElement('input');box.type='checkbox';box.checked=status==='eaten';
-          box.addEventListener('change',()=>updateMealStatus(w,i,box.checked?'eaten':'pending'));
+          const box=document.createElement('input');box.type='checkbox';box.checked=status==='eaten';box.addEventListener('change',()=>updateMealStatus(w,i,box.checked?'eaten':'pending'));
           check.append(box,document.createTextNode(' Eaten'));controls.append(check);
-          const skip=document.createElement('button');skip.type='button';skip.className='skip-button';skip.textContent=status==='skipped'?'Undo skip':'Skip';
-          skip.addEventListener('click',()=>updateMealStatus(w,i,status==='skipped'?'pending':'skipped'));
-          controls.append(skip);slot.append(controls);
-          const link=document.createElement('a');link.href=plans[w][chosen].meal.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Recipe ↗';link.className='recipe-link';slot.append(link);
+          const skip=document.createElement('button');skip.type='button';skip.className='skip-button';skip.textContent=status==='skipped'?'Undo skip':'Skip';skip.addEventListener('click',()=>updateMealStatus(w,i,status==='skipped'?'pending':'skipped'));controls.append(skip);
+          const link=document.createElement('a');link.href=plans[w][chosen].meal.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='View recipe ↗';link.className='recipe-link';controls.append(link);
+          details.append(controls);slot.append(details);
         }
         cell.append(slot);
       }
@@ -1334,13 +1348,10 @@ function renderCalendar() {
     });
     section.append(grid);
     const details=document.createElement('details');details.className='portion-details';
-    const detailsTitle=document.createElement('summary');detailsTitle.textContent='View remaining servings by recipe';details.append(detailsTitle);
+    const detailsTitle=document.createElement('summary');detailsTitle.textContent='Remaining servings by recipe';details.append(detailsTitle);
     const list=document.createElement('ul');list.className='remaining-servings';
-    plans[w].forEach((x,j)=>{
-      const left=x.count-schedules[w].filter((v,i)=>v===j&&mealStatuses[w][i]==='eaten').length;
-      const available=x.count-assignedCount(w,j);
-      const li=document.createElement('li');li.textContent=`${x.meal.strMeal}: ${left} not eaten · ${available} available to schedule`;list.append(li);
-    });details.append(list);section.append(details);host.append(section);
+    plans[w].forEach((x,j)=>{const left=x.count-schedules[w].filter((v,i)=>v===j&&mealStatuses[w][i]==='eaten').length;const li=document.createElement('li');li.textContent=`${x.meal.strMeal}: ${left} remaining`;list.append(li);});
+    details.append(list);section.append(details);host.append(section);
   }
 }
 function renderTwoWeekInsights(){
@@ -1436,8 +1447,18 @@ async function generateTwoWeeks(random=false) {
   setStatus('Generating Week 1, calculating purchases, then planning Week 2...');
   try {
     const pool=await buildRecipePool(requested,120);
-    const valid=pool.filter(m=>Number.isInteger(m.servings)&&m.servings>0&&m.servings<=100);
-    if(valid.length<counts[0].length+counts[1].length)throw Error('Not enough recipes with serving counts.');
+    const excluded=$('exclude-input').value.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
+    const aliases=excluded.flatMap(x=>[x,normalizeIngredient(x)]).filter(Boolean);
+    const isExcluded=meal=>{
+      const ingredients=(meal.ingredients||[]).map(x=>String(x).toLowerCase());
+      const names=getIngredients(meal).map(x=>x.name);
+      return aliases.some(term=>{
+        const pattern=new RegExp(`(^|[^a-z])${escapeRegex(term)}(?:s|es)?([^a-z]|$)`,'i');
+        return ingredients.some(x=>pattern.test(x))||names.some(x=>pattern.test(x))||pattern.test(meal.strMeal||'');
+      });
+    };
+    const valid=pool.filter(m=>Number.isInteger(m.servings)&&m.servings>0&&m.servings<=100&&!isExcluded(m));
+    if(valid.length<counts[0].length+counts[1].length)throw Error('Not enough matching recipes after exclusions. Try fewer restrictions or different preferred ingredients.');
     preferredIngredients=requested;unknownQuantities=[];insightCandidatePool=valid;
     plans[0]=selectWeek(valid,counts[0],new Map());
     const first=buyForWeek(plans[0],new Map(),1);weekPurchases[0]=first.purchases;weekLeftovers[0]=first.remaining;
@@ -1453,7 +1474,7 @@ function resetTwoWeeks() {
   insightCandidatePool=[];plans=[[],[]];schedules=[[],[]];mealStatuses=[Array(14).fill("pending"),Array(14).fill("pending")];
   try { localStorage.removeItem(TRACKING_KEY);localStorage.removeItem(SHOPPING_KEY); } catch {} shoppingChecks={};
   weekPurchases=[new Map(),new Map()];weekLeftovers=[new Map(),new Map()];
-  $('ingredient-input').value='';$('two-week-calendar').replaceChildren();$('grocery-list').replaceChildren();
+  $('ingredient-input').value='';$('exclude-input').value='';$('two-week-calendar').replaceChildren();$('grocery-list').replaceChildren();
   renderTwoWeekInsights();setStatus('Choose ingredients and generate your two-week plan.');
 }
 for(let w=1;w<=2;w++){$(`week-${w}-unique`).addEventListener('change',()=>setupCounts(w));setupCounts(w);}

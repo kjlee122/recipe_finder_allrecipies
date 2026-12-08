@@ -12,3 +12,20 @@ input[type=text],input[type=number],select{background:white;color:var(--ink);bor
 .shopping-entry{display:flex;align-items:flex-start;gap:.55rem}.shopping-entry input,.unknown-list input{accent-color:var(--sage);width:17px;height:17px;flex-shrink:0;cursor:pointer}.is-purchased span{text-decoration:line-through;color:var(--muted);opacity:.7}.swap-button{background:#e7f2e9;color:#315d44;border:0;border-radius:7px;padding:.3rem .5rem;font-size:.7rem;font-weight:750}.swap-overlay{position:fixed;inset:0;background:#182e24a8;display:grid;place-items:center;z-index:1000;padding:1rem}.swap-dialog{width:min(100%,460px);background:white;border-radius:18px;padding:1.5rem;box-shadow:0 20px 70px #0003}.swap-dialog h3{margin:0}.swap-dialog label{display:grid;gap:.5rem;font-weight:700}.swap-dialog select{width:100%}.swap-actions{display:flex;justify-content:flex-end;gap:.7rem;margin-top:1.2rem}.swap-actions button{padding:.65rem 1rem;border:0;border-radius:9px}.swap-confirm{background:var(--sage);color:white}
 
 .slot-meal-name{font-size:.78rem;font-weight:750;line-height:1.35;overflow-wrap:anywhere;color:var(--ink);padding:.35rem 0}
+
+/* Refresh: calmer calendar and compact meal controls */
+#exclude-input{width:100%;display:block;margin:.4rem 0 .3rem;border-color:#e5c3b5;background:#fffdfb}
+.input-note{font-size:.78rem;margin:.25rem 0 1.4rem;color:var(--muted)}
+.week-calendar-grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:.8rem}
+.day-card{background:#fff;border:1px solid var(--line);box-shadow:0 3px 12px #263c3209}
+.meal-slot{min-height:145px;padding:.7rem;gap:.55rem;border-color:#edf0e9;transition:background .15s,border-color .15s}
+.meal-hero{display:flex;flex-direction:column;align-items:flex-start;gap:.3rem;flex:1}
+.meal-icon{font-size:1.65rem;line-height:1.2;display:block}
+.slot-meal-name{font-size:.8rem;font-weight:750;line-height:1.35;padding:0}
+.swap-button{align-self:flex-start;padding:.38rem .65rem;border-radius:8px;font-size:.75rem}
+.meal-more{font-size:.72rem;color:var(--muted)}.meal-more summary{cursor:pointer;list-style:none}.meal-more summary::after{content:'  ▾'}
+.meal-more .slot-actions{display:grid;justify-content:stretch;gap:.55rem;margin-top:.55rem;padding-top:.5rem;border-top:1px solid var(--line)}
+.meal-slot[draggable=true]{cursor:grab}.meal-slot.is-dragging{opacity:.45}.meal-slot.drop-target{border:2px dashed var(--sage);background:#e7f2e9}
+@media(max-width:1050px){.week-calendar-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:650px){.week-calendar-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.meal-slot{min-height:130px}}
+@media(max-width:360px){.week-calendar-grid{grid-template-columns:1fr}}
