@@ -1522,6 +1522,7 @@ async function generateTwoWeeks(random=false) {
   const counts=[requestedCounts(1),requestedCounts(2)];
   if(counts.some(c=>c.reduce((a,b)=>a+b,0)>14)){setStatus('Each week can cover at most 14 lunch/dinner slots.');return;}
   const requested=random?[]:$('ingredient-input').value.split(',').map(normalizeIngredient).filter(Boolean);
+  if(ChefAccounts.current().id!=='guest')ChefAccounts.save({preferredIngredients:$('ingredient-input').value,exclusions:$('exclude-input').value.split(',').map(x=>x.trim()).filter(Boolean)});
   if(!random && !requested.length){setStatus('Enter preferred ingredients or choose Random Two Weeks.');return;}
   isGenerating=true;$('find-recipes').disabled=true;$('random-week').disabled=true;
   setStatus('Generating Week 1, calculating purchases, then planning Week 2...');
@@ -1555,7 +1556,7 @@ function resetTwoWeeks() {
   insightCandidatePool=[];plans=[[],[]];schedules=[[],[]];mealStatuses=[Array(14).fill("pending"),Array(14).fill("pending")];
   try { localStorage.removeItem(TRACKING_KEY);localStorage.removeItem(SHOPPING_KEY); } catch {} shoppingChecks={};
   weekPurchases=[new Map(),new Map()];weekLeftovers=[new Map(),new Map()];
-  $('ingredient-input').value='';$('exclude-input').value='';$('two-week-calendar').replaceChildren();$('grocery-list').replaceChildren();
+  $('ingredient-input').value='';$('exclude-input').value=(ChefAccounts.current().exclusions||[]).join(', ');$('two-week-calendar').replaceChildren();$('grocery-list').replaceChildren();
   renderTwoWeekInsights();setStatus('Choose ingredients and generate your two-week plan.');
 }
 for(let w=1;w<=2;w++){$(`week-${w}-unique`).addEventListener('change',()=>setupCounts(w));setupCounts(w);}
@@ -1573,6 +1574,7 @@ $('reset-button').addEventListener('click',resetTwoWeeks);
     const restored=saved.plans.map(week=>week.map(x=>({meal:byId.get(String(x.id)),count:x.count})));
     if(restored.length!==2 || restored.some(week=>week.some(x=>!x.meal)))return;
     plans=restored;
+    // Each account restores only its own saved plan and preferences.
     schedules=saved.schedules.map(a=>a.slice(0,14));
     mealStatuses=(saved.mealStatuses||[]).map(a=>a.slice(0,14));
     if(mealStatuses.length!==2 || mealStatuses.some(a=>a.length!==14))mealStatuses=[Array(14).fill('pending'),Array(14).fill('pending')];
