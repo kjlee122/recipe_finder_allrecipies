@@ -1076,6 +1076,7 @@ let plans = [[], []];
 let schedules = [[], []];
 let mealStatuses = [Array(14).fill("pending"), Array(14).fill("pending")];
 const TRACKING_KEY = "meal-planner-two-week-progress-v1-" + ChefAccounts.current().id;
+const HISTORY_KEY = "yes-chef-plan-history-v1-" + ChefAccounts.current().id;
 const SHOPPING_KEY = "yes-chef-shopping-checks-v1-" + ChefAccounts.current().id;
 let shoppingChecks = {};
 try { shoppingChecks = JSON.parse(localStorage.getItem(SHOPPING_KEY) || "{}"); } catch { shoppingChecks = {}; }
@@ -1551,6 +1552,38 @@ async function generateTwoWeeks(random=false) {
   }catch(error){console.error(error);setStatus(error.message||'Unable to generate plan.');}
   finally{isGenerating=false;$('find-recipes').disabled=false;$('random-week').disabled=false;}
 }
+function archiveCurrentPlan() {
+  if (ChefAccounts.current().id === 'guest' || !plans.some(week=>week.length)) return false;
+  try {
+    const history=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]');
+    history.unshift({savedAt:new Date().toISOString(), plans:plans.map(week=>week.map(x=>({id:x.meal.idMeal,count:x.count}))), schedules:schedules.map(a=>[...a]), mealStatuses:mealStatuses.map(a=>[...a])});
+    localStorage.setItem(HISTORY_KEY,JSON.stringify(history.slice(0,20)));
+    return true;
+  } catch(error) {console.warn('Could not archive plan',error);return false;}
+}
+function renderPlanHistory() {
+  const host=$('plan-history');if(!host)return;
+  host.replaceChildren();
+  if(ChefAccounts.current().id==='guest'){host.textContent='Create a profile to save completed plans.';return;}
+  let history=[];try{history=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]')}catch{}
+  if(!history.length){host.textContent='No completed plans saved yet.';return;}
+  history.forEach((entry,i)=>{
+    const details=document.createElement('details');
+    const summary=document.createElement('summary');summary.textContent=`Completed plan ${i+1} · ${new Date(entry.savedAt).toLocaleDateString()}`;details.append(summary);
+    (entry.plans||[]).forEach((week,w)=>{
+      const title=document.createElement('strong');title.textContent=`Week ${w+1}`;details.append(title);
+      const ul=document.createElement('ul');week.forEach(x=>{const li=document.createElement('li');const recipe=window.ChefRecipeLookup?.get(String(x.id));li.textContent=`${recipe?.title||'Recipe '+x.id} · ${x.count} serving(s)`;ul.append(li)});details.append(ul);
+    });host.append(details);
+  });
+}
+function clearCalendar() {
+  if(isGenerating)return;
+  if(!plans.some(week=>week.length)){setStatus('Your calendar is already empty.');return;}
+  if(!confirm('Clear both weeks? The current plan will be saved to this profile’s completed plans.'))return;
+  const saved=archiveCurrentPlan();
+  resetTwoWeeks();renderPlanHistory();
+  setStatus(saved?'Calendar cleared. Your previous meals are saved in Account → Completed plans.':'Calendar cleared. Guest plans are not saved.');
+}
 function resetTwoWeeks() {
   if(isGenerating)return;
   insightCandidatePool=[];plans=[[],[]];schedules=[[],[]];mealStatuses=[Array(14).fill("pending"),Array(14).fill("pending")];
@@ -1563,11 +1596,14 @@ for(let w=1;w<=2;w++){$(`week-${w}-unique`).addEventListener('change',()=>setupC
 $('find-recipes').addEventListener('click',()=>generateTwoWeeks(false));
 $('random-week').addEventListener('click',()=>generateTwoWeeks(true));
 $('reset-button').addEventListener('click',resetTwoWeeks);
+$('clear-calendar').addEventListener('click',clearCalendar);
 
 // Restore a previously generated plan when the page reloads.
+window.ChefRestoringPlan=true;
 (async function restoreMealProgress() {
   try {
     const saved=JSON.parse(localStorage.getItem(TRACKING_KEY)||'null');
+    if(ChefAccounts.current().id==='guest'){localStorage.removeItem(TRACKING_KEY);localStorage.removeItem(SHOPPING_KEY);shoppingChecks={};return;}
     if(!saved || !Array.isArray(saved.plans) || !Array.isArray(saved.schedules))return;
     const pool=await loadRecipeDatabase();
     const byId=new Map(pool.map(m=>[String(m.id),{...m,idMeal:m.id,strMeal:m.title,strCategory:m.category}]));
@@ -1585,7 +1621,8 @@ $('reset-button').addEventListener('click',resetTwoWeeks);
     renderCalendar();renderShopping();renderTwoWeekInsights();
     setStatus('Your saved meal schedule and eaten/skipped progress were restored.');
   } catch(error) { console.warn('Unable to restore saved meal plan',error); }
+  finally {window.ChefRestoringPlan=false;}
 })();
 
 ChefAccounts.init();
-loadRecipeDatabase().then(data=>{window.ChefRecipeLookup=new Map(data.map(m=>[String(m.id),m]));ChefAccounts.refresh()}).catch(()=>{});
+loadRecipeDatabase().then(data=>{window.ChefRecipeLookup=new Map(data.map(m=>[String(m.id),m]));ChefAccounts.refresh();renderPlanHistory()}).catch(()=>{renderPlanHistory()});

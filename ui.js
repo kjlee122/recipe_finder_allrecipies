@@ -18,7 +18,9 @@
     }
   }
   tabs.forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab)));
-  const observer=new MutationObserver(()=>{if(calendar.children.length && document.querySelector('[data-panel="plan"]:not([hidden])'))showTab('week1')});
+  const observer=new MutationObserver(()=>{if(calendar.children.length && document.querySelector('[data-panel="plan"]:not([hidden])') && !window.ChefRestoringPlan)showTab('week1')});
   observer.observe(calendar,{childList:true});
-  showTab('plan');
+  const returnTab=sessionStorage.getItem('yes-chef-return-tab');
+  if(returnTab==='account'){showTab('account');sessionStorage.removeItem('yes-chef-return-tab');}
+  else showTab('plan');
 })();

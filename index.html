@@ -106,6 +106,7 @@
         Drag a meal onto another to swap them, or use Swap. Tap More for meal tracking and the recipe link.
       </p>
 
+      <button type="button" id="clear-calendar" class="clear-calendar">Clear calendar</button>
       <div id="two-week-calendar" data-active-week="1"></div>
       <div id="recipe-results" hidden>
         <!-- JavaScript generates meal cards here -->
@@ -195,6 +196,7 @@
   <select id="account-diet"><option value="none">No preference</option><option value="vegan">Vegan</option><option value="vegetarian">Vegetarian</option><option value="gluten-free">Gluten-free</option></select>
   <label for="account-exclusions">Ingredients to avoid (comma-separated)</label><textarea id="account-exclusions" rows="3" placeholder="e.g. peanuts, mushrooms"></textarea>
   <button id="account-save" type="button">Save preferences</button><p class="input-note">Diet filters are conservative estimates, not certified allergen screening. Check original recipes and labels.</p></div></div>
+  <div class="account-card"><h3>Completed plans</h3><p>Cleared two-week plans are kept here for this profile (up to 20).</p><div id="plan-history"></div></div>
   <div class="account-card"><h3>Favorite recipes <span id="favorite-count"></span></h3><p>Tap ☆ Favorite on a meal in your calendar to save it here.</p><div id="account-favorites"></div></div>
 </section>
   </main>
@@ -211,9 +213,9 @@
   <!-- JAVASCRIPT -->
 
   <script src="ingredients.js?v=20261201-swap"></script>
-  <script src="account.js?v=profiles-20261208"></script>
-  <script src="script.js?v=profiles-20261208"></script>
-  <script src="ui.js?v=accounts-1"></script>
+  <script src="account.js?v=history-20261208"></script>
+  <script src="script.js?v=history-20261208"></script>
+  <script src="ui.js?v=history-20261208"></script>
 
 </body>
 </html>

@@ -35,3 +35,5 @@ input[type=text],input[type=number],select{background:white;color:var(--ink);bor
 
 .diet-disclaimer{background:#fff4e9;border:1px solid #e8cbb1;border-radius:12px;padding:.9rem 1rem;color:#654733;font-size:.88rem}
 .swap-mode{display:flex;gap:.5rem;margin:1rem 0;flex-wrap:wrap}.swap-mode button{border:1px solid #cbd9ce;background:#f7faf6;color:#315d44;border-radius:9px;padding:.55rem .75rem;font-weight:700}.swap-mode button.is-selected{background:#386c55;color:#fff;border-color:#386c55}.swap-dialog .input-note{font-size:.8rem;line-height:1.45}.swap-dialog .swap-confirm:disabled{opacity:.5;cursor:not-allowed}
+
+.clear-calendar{margin:.7rem 0;border:1px solid #d7b8aa;border-radius:10px;background:#fff5ee;color:#865b45;padding:.55rem .85rem;font-weight:700}#plan-history details{margin:.6rem 0;padding:.7rem;border:1px solid var(--line);border-radius:10px}#plan-history summary{cursor:pointer;font-weight:700}
