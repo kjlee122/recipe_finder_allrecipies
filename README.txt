@@ -1,5 +1,9 @@
 YES CHEF! - CLASS DEMO BUILD (DECEMBER 2026)
 
+OVERVIEW
+This application allows users to create an optimized meal plan in terms of reducing ingredient waste and overall costs.
+The database used to find the recipes is TastyR which is properly credited within the application and creative commons.
+
 DEPLOY TO GITHUB PAGES
 1. Extract all files from this ZIP.
 2. Upload ALL 8 files to the folder GitHub Pages publishes from.
