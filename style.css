@@ -44,3 +44,9 @@ header{position:relative;padding-right:8rem}.profile-shortcut{position:absolute;
 #two-week-calendar[data-active-week="1"]>section:not(:nth-child(1)),#two-week-calendar[data-active-week="2"]>section:not(:nth-child(2)),#two-week-calendar[data-active-week="3"]>section:not(:nth-child(3)),#two-week-calendar[data-active-week="4"]>section:not(:nth-child(4)){display:none!important}
 
 .upgrade-savings{margin:1rem 0;padding:1rem;border-top:1px solid #cfe2cf}.upgrade-savings:empty{display:none}.upgrade-savings h4{margin:0;color:var(--sage);font-size:1.05rem}.upgrade-savings p{margin:.35rem 0 .8rem;font-size:.88rem}.upgrade-savings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.75rem}.upgrade-savings-card{display:flex;flex-direction:column;gap:.3rem;padding:.9rem;border:1px solid #cfe2cf;border-radius:12px;background:white}.upgrade-savings-card span{font-size:1.08rem;font-weight:750;color:var(--sage)}.upgrade-savings-card small{color:var(--muted)}
+
+/* Branding and contact */
+.site-brand-logo { display:block; width:min(760px, calc(100% - 110px)); max-width:100%; height:auto; object-fit:contain; }
+.footer-contact { margin:.4rem 0 0; font-size:.9rem; }
+.footer-contact a { color:#386c55; font-weight:700; text-decoration:underline; text-underline-offset:2px; }
+@media(max-width:650px) { .site-brand-logo { width:100%; padding-top:2.6rem; } }
