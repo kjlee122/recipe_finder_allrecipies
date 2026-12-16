@@ -10,14 +10,14 @@
 
   <title>Yes Chef!</title>
 
-  <link rel="stylesheet" href="style.css?v=logo-20261216">
+  <link rel="stylesheet" href="style.css?v=export-20261216">
 </head>
 
 <body>
 
   <header>
     <button id="profile-shortcut" class="profile-shortcut" type="button" data-tab="account" aria-label="Open account settings">👤 Account</button>
-    <img class="site-brand-logo" src="yes-chef-logo.png" alt="Yes Chef! — Dinner without the disaster" width="760" height="253">
+    <img class="site-brand-logo" src="yes-chef-logo.png" alt="Yes Chef! — Dinner without the disaster" width="350" height="117">
   </header>
 
   <nav class="app-tabs" aria-label="Planner sections">
@@ -177,7 +177,7 @@
         A simple shopping checklist for each week. Measured leftovers carry forward across weeks only while estimated to remain usable.
       </p>
 
-      <button id="print-groceries" type="button" class="print-button">🖨 Print grocery list</button>
+      <div class="grocery-export-actions"><button id="print-groceries" type="button" class="print-button">🖨 Print</button><button id="download-groceries" type="button" class="print-button">⬇ Download CSV</button><button id="copy-groceries" type="button" class="print-button">⧉ Copy shopping list</button><button id="send-to-agent" type="button" class="print-button">🤖 Send to My Agent</button></div><p id="grocery-export-status" role="status" aria-live="polite" class="export-status"></p><p class="input-note">Export includes measured purchases and ingredients with unspecified quantities. Review items before sending to a shopping assistant or store; this does not place an order.</p>
       <ul id="grocery-list">
         <!-- JavaScript generates grocery items here -->
       </ul>
@@ -217,7 +217,7 @@
 
   <script src="ingredients.js?v=20261201-swap"></script>
   <script src="account.js?v=upsell-20261216"></script>
-  <script src="script.js?v=upsell-20261216"></script>
+  <script src="script.js?v=agent-20261216"></script>
   <script src="ui.js?v=upsell-20261216"></script>
 
 </body>
