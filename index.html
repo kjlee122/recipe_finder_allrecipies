@@ -10,7 +10,7 @@
 
   <title>Yes Chef!</title>
 
-  <link rel="stylesheet" href="style.css?v=export-20261216">
+  <link rel="stylesheet" href="style.css?v=priced-savings-2">
 </head>
 
 <body>
@@ -147,7 +147,7 @@
     </div>
   </div>
 
-  <div class="savings-summary" aria-live="polite"><h3>Estimated grocery savings · planning model</h3><div class="savings-metrics"><div><small>Current plan purchases</small><strong id="estimated-cost">—</strong></div><div><small>Total estimated savings · current plan</small><strong id="estimated-savings">—</strong></div><div><small>Estimated savings per week</small><strong id="weekly-savings">—</strong></div><div><small>Lifetime estimated savings · completed plans</small><strong id="lifetime-savings">—</strong></div></div><div id="upgrade-savings" class="upgrade-savings" aria-live="polite"></div><p id="price-coverage"></p><small>Illustrative Whole Foods-reference model: most prices are assumptions, not verified store quotes. Savings compare independent weekly purchases with carried-forward usable inventory, not actual household spending. No guarantee of savings.</small></div>
+  <div class="savings-summary" aria-live="polite"><h3>Estimated grocery savings · planning model</h3><div class="savings-metrics"><div><small>Priced grocery subtotal</small><strong id="estimated-cost">—</strong></div><div><small>Estimated savings · priced items</small><strong id="estimated-savings">—</strong></div><div><small>Estimated savings per week</small><strong id="weekly-savings">—</strong></div><div><small>Cumulative modeled savings · completed plans</small><strong id="lifetime-savings">—</strong></div></div><div id="upgrade-savings" class="upgrade-savings" aria-live="polite"></div><p id="price-coverage"></p><button type="button" id="show-unpriced-items" class="unpriced-button">View unpriced items</button><dialog id="unpriced-items-dialog" class="unpriced-dialog"><div class="unpriced-dialog-header"><h3>Items not included in the estimate</h3><form method="dialog"><button type="submit" aria-label="Close">Close ×</button></form></div><p>These ingredients were excluded because their quantities or reference prices could not be reliably matched. The displayed savings use priced items only.</p><ul id="unpriced-items-list"></ul><form method="dialog"><button type="submit" class="unpriced-button">Done</button></form></dialog><small>Illustrative Whole Foods-reference model: most prices are assumptions, not verified store quotes. Savings compare independent weekly purchases with carried-forward usable inventory, not actual household spending. No guarantee of savings.</small></div>
   <div id="reuse-details" class="reuse-details"></div>
   <div class="comparison-results">
     <h3>Optimized vs. Random Meal Plans</h3>
@@ -217,7 +217,7 @@
 
   <script src="ingredients.js?v=20261201-swap"></script>
   <script src="account.js?v=upsell-20261216"></script>
-  <script src="script.js?v=catalog2"></script>
+  <script src="script.js?v=priced-savings-2"></script>
   <script src="ui.js?v=upsell-20261216"></script>
 
 </body>

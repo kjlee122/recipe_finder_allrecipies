@@ -1153,74 +1153,109 @@ function modeledCost(item){
  const count=pack.row.purchase_mode==='by_weight'?packages:Math.ceil(packages-1e-8);
  return count*Number(pack.row.price_usd);
 }
-function auditPricing(weeks){
- let cost=0,baseline=0,priced=0,total=0,verified=0;
- const missing=new Set(),review=[];
+// Comparable, priced-only shopping model. The same product key must be
+// measurable in BOTH scenarios; missing items never become $0 purchases.
+function pricedComparison(weeks){
+ const actual=new Map(),independent=new Map(),issues=new Map();
+ const add=(target,item,week)=>{
+   const pack=pricePackage(item),key=priceKey(item.name);
+   if(!pack){issues.set(`${week}|${item.name}`,{week,name:item.name,reason:'No reliable matching price or compatible unit'});return;}
+   // Product identity AND unit: do not merge fundamentally different measures.
+   const id=`${week}|${key}|${item.type}|${item.unit||''}`;
+   const value=modeledCost(item);
+   if(value===null){issues.set(`${week}|${item.name}`,{week,name:item.name,reason:'Quantity cannot be priced'});return;}
+   target.set(id,{key,week,item,value,pack});
+ };
  for(let w=0;w<weeks;w++){
-  for(const item of weekPurchases[w].values()){
-   total++;const amount=modeledCost(item),pack=pricePackage(item);
-   if(amount===null){missing.add(`${item.name} (${item.type})`);continue;}
-   cost+=amount;priced++;
-   if(!/ILLUSTRATIVE/i.test(pack.row.status||''))verified++;
-  }
-  const standalone=buyForWeek(plans[w],new Map(),w+1,{recordUnknown:false});
-  for(const item of standalone.purchases.values()){
-   const amount=modeledCost(item);if(amount!==null)baseline+=amount;else missing.add(`${item.name} (baseline)`);
-  }
+   for(const item of weekPurchases[w].values())add(actual,item,w+1);
+   if(plans[w]?.length){
+     const separate=buyForWeek(plans[w],new Map(),w+1,{recordUnknown:false});
+     for(const item of separate.purchases.values())add(independent,item,w+1);
+   }
  }
- for(const x of unknownQuantities.filter(x=>x.week<=weeks))review.push(`${x.name} (${x.recipe})`);
- const complete=total>0&&priced===total&&review.length===0&&missing.size===0;
- return {cost,baseline,savings:complete?Math.max(0,baseline-cost):null,priced,total,verified,missing:[...missing],review,complete};
+ // Compare by product across weeks, but only where each scenario has a
+ // compatible conversion; a missing week-level purchase can be a genuine saving.
+ const actualByKey=new Map(),baselineByKey=new Map();
+ for(const row of actual.values())actualByKey.set(row.key,(actualByKey.get(row.key)||0)+row.value);
+ for(const row of independent.values())baselineByKey.set(row.key,(baselineByKey.get(row.key)||0)+row.value);
+ const allKeys=new Set([...actualByKey.keys(),...baselineByKey.keys()]);
+ const excludedKeys=new Set();
+ // If a product has ANY unpriceable required occurrence, omit the entire
+ // product from both scenarios rather than biasing the comparison.
+ for(const issue of issues.values())excludedKeys.add(priceKey(issue.name));
+ const included=[...allKeys].filter(k=>!excludedKeys.has(k));
+ const cost=included.reduce((v,k)=>v+(actualByKey.get(k)||0),0);
+ const baseline=included.reduce((v,k)=>v+(baselineByKey.get(k)||0),0);
+ const review=unknownQuantities.filter(x=>x.week<=weeks).map(x=>({week:x.week,name:x.name,recipe:x.recipe,original:x.original||'',reason:'Original recipe quantity needs review'}));
+ // Unknown quantities can invalidate the cost of an otherwise priced product.
+ const reviewKeys=new Set(review.map(x=>priceKey(x.name)));
+ const finalKeys=included.filter(k=>!reviewKeys.has(k));
+ const finalCost=finalKeys.reduce((v,k)=>v+(actualByKey.get(k)||0),0);
+ const finalBaseline=finalKeys.reduce((v,k)=>v+(baselineByKey.get(k)||0),0);
+ const unpriced=[...issues.values(),...review];
+ const verified=finalKeys.filter(k=>[...actual.values(),...independent.values()].some(x=>x.key===k&&!/ILLUSTRATIVE/i.test(x.pack.row.status||''))).length;
+ return {cost:finalCost,baseline:finalBaseline,savings:Math.max(0,finalBaseline-finalCost),priced:finalKeys.length,total:new Set([...allKeys,...reviewKeys,...excludedKeys]).size,verified,missing:unpriced,review,complete:unpriced.length===0,unpriced};
 }
-function purchaseEstimate(){return auditPricing(activeWeeks());}
+function purchaseEstimate(){return pricedComparison(activeWeeks());}
 function projectedSavings(weeks){
- let inventory=new Map(),cost=0,baseline=0,matched=0,required=0,complete=true;
- for(let w=0;w<weeks;w++){
-  if(!plans[w]?.length)return null;
-  inventory=usableInventory(inventory,w+1);
-  const purchased=buyForWeek(plans[w],inventory,w+1,{recordUnknown:false});
-  const separate=buyForWeek(plans[w],new Map(),w+1,{recordUnknown:false});
-  for(const item of purchased.purchases.values()){
-   required++;const amount=modeledCost(item);
-   if(amount!==null){cost+=amount;matched++;}else complete=false;
+ if(!plans.slice(0,weeks).every(w=>w.length))return null;
+ // Build temporary purchases for the preview horizon without modifying
+ // the user's visible calendar or account state.
+ const original=weekPurchases;
+ try{
+  let inventory=new Map();const simulated=Array.from({length:4},()=>new Map());
+  for(let w=0;w<weeks;w++){
+   inventory=usableInventory(inventory,w+1);
+   const result=buyForWeek(plans[w],inventory,w+1,{recordUnknown:false});
+   simulated[w]=result.purchases;
+   for(const [key,item] of result.remaining){const old=inventory.get(key);item.boughtWeek=result.purchases.has(key)?w+1:(old?.boughtWeek||w+1);}
+   inventory=result.remaining;
   }
-  for(const item of separate.purchases.values()){
-   const amount=modeledCost(item);if(amount!==null)baseline+=amount;else complete=false;
-  }
-  const next=purchased.remaining;
-  for(const [key,item] of next){const previous=inventory.get(key);item.boughtWeek=purchased.purchases.has(key)?w+1:(previous?.boughtWeek||w+1);}
-  inventory=next;
- }
- if(unknownQuantities.some(x=>x.week<=weeks))complete=false;
- return {weeks,cost,savings:complete?Math.max(0,baseline-cost):null,matched,required,complete};
+  weekPurchases=simulated;
+  const x=pricedComparison(weeks);
+  return {weeks,...x};
+ }finally{weekPurchases=original;}
 }
 function renderUpgradeSavings(){
  const host=$('upgrade-savings');if(!host)return;host.replaceChildren();
  const current=activeWeeks();if(current===4||!plans.slice(0,4).every(week=>week.length))return;
  const title=document.createElement('h4');title.textContent='What could longer planning save?';host.append(title);
- const description=document.createElement('p');description.textContent='Same generated recipe sequence; price comparisons require complete, compatible ingredient coverage.';host.append(description);
+ const description=document.createElement('p');description.textContent='Modeled savings on reliably priced products only, compared with shopping independently each week.';host.append(description);
  const list=document.createElement('div');list.className='upgrade-savings-grid';
  for(const [tier,weeks] of [['Plus',3],['Premium',4]]){
   if(weeks<=current)continue;const x=projectedSavings(weeks);if(!x)continue;
   const card=document.createElement('div');card.className='upgrade-savings-card';
   const heading=document.createElement('strong');heading.textContent=`${tier} · ${weeks} weeks`;
-  const value=document.createElement('span');value.textContent=x.complete?`$${x.savings.toFixed(2)} modeled total savings`:'Savings unavailable — incomplete pricing';
-  const weekly=document.createElement('small');weekly.textContent=x.complete?`$${(x.savings/weeks).toFixed(2)} per week`:`${x.matched}/${x.required} purchases priced; review missing quantities and prices`;
+  const value=document.createElement('span');value.textContent=`$${x.savings.toFixed(2)} potential savings on priced items`;
+  const weekly=document.createElement('small');weekly.textContent=`$${(x.savings/weeks).toFixed(2)} per week · ${x.priced} priced product groups`;
   card.append(heading,value,weekly);list.append(card);
  }host.append(list);
- const note=document.createElement('small');note.textContent='Modeled prices are not verified Whole Foods quotes. Extra weeks do not guarantee additional savings.';host.append(note);
+ const note=document.createElement('small');note.textContent='These estimates exclude unpriced ingredients and use modeled reference prices, not verified store quotes. Longer planning does not guarantee more savings.';host.append(note);
+}
+function showUnpricedItems(){
+ const x=purchaseEstimate(),dialog=$('unpriced-items-dialog'),list=$('unpriced-items-list');
+ if(!dialog||!list)return;
+ list.replaceChildren();
+ if(!x.unpriced.length){const li=document.createElement('li');li.textContent='All currently encountered ingredients have usable quantities and prices.';list.append(li);}
+ for(const item of x.unpriced){
+  const li=document.createElement('li');
+  const name=document.createElement('strong');name.textContent=`Week ${item.week}: ${item.name}`;
+  const detail=document.createElement('small');detail.textContent=`${item.reason}${item.original?' · Original: '+item.original:''}${item.recipe?' · '+item.recipe:''}`;
+  li.append(name,detail);list.append(li);
+ }
+ if(typeof dialog.showModal==='function')dialog.showModal();else dialog.hidden=false;
 }
 function renderSavings(){
  const x=purchaseEstimate(),fmt=n=>'$'+n.toFixed(2);
- $('estimated-cost').textContent=x.priced?`${fmt(x.cost)}${x.complete?'':' + unpriced items'}`:'Not available';
- $('estimated-savings').textContent=x.complete?fmt(x.savings):'Unavailable — incomplete estimate';
- $('weekly-savings').textContent=x.complete?fmt(x.savings/activeWeeks()):'Unavailable';
+ $('estimated-cost').textContent=fmt(x.cost);
+ $('estimated-savings').textContent=fmt(x.savings);
+ $('weekly-savings').textContent=fmt(x.savings/activeWeeks());
  let history=[];try{history=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]')}catch{}
  const valid=history.filter(h=>Number.isFinite(Number(h.estimatedSavings))&&h.estimatedSavings!==null);
- $('lifetime-savings').textContent=valid.length?fmt(valid.reduce((sum,h)=>sum+Number(h.estimatedSavings),0)):'Not available';
+ $('lifetime-savings').textContent=valid.length?fmt(valid.reduce((sum,h)=>sum+Number(h.estimatedSavings),0)):'$0.00';
  renderUpgradeSavings();
- const issues=[...x.missing,...x.review].slice(0,12);
- $('price-coverage').textContent=`${x.priced}/${x.total} purchases priced (${x.verified} with non-illustrative price entries). ${x.review.length} recipe quantities need review. ${x.complete?'All measured purchases priced; savings remain illustrative.':'Cost shown is a partial subtotal, NOT a full grocery estimate. Savings withheld until all purchases can be priced.'}${issues.length?' Needs review: '+issues.join('; ')+(x.missing.length+x.review.length>12?'…':''):''}`;
+ $('price-coverage').textContent=`Based on ${x.priced} priced product groups out of ${x.total}. ${x.unpriced.length} ingredient entries excluded. These are partial modeled estimates, not the full grocery bill or guaranteed savings.`;
+ const button=$('show-unpriced-items');if(button)button.textContent=`View unpriced items (${x.unpriced.length})`;
 }
 // Conservative week-level usability windows, not food-safety guarantees.
 function storageWeeks(name){
@@ -1903,3 +1938,6 @@ $('download-groceries').addEventListener('click',downloadGroceryCsv);
 $('copy-groceries').addEventListener('click',copyGroceryList);
 
 loadRecipeDatabase().then(data=>{window.ChefRecipeLookup=new Map(data.map(m=>[String(m.id),m]));ChefAccounts.refresh();renderPlanHistory()}).catch(()=>{renderPlanHistory()});
+
+// Pricing audit details are accessible without cluttering the dashboard.
+document.getElementById("show-unpriced-items")?.addEventListener("click",showUnpricedItems);
