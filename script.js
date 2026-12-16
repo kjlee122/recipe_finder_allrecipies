@@ -1072,9 +1072,9 @@ function renderPlanAnalysis() {
 }
 
 // Two-week planner: each recipe is cooked once per week and portioned for repeat meals.
-let plans = [[], []];
-let schedules = [[], []];
-let mealStatuses = [Array(14).fill("pending"), Array(14).fill("pending")];
+let plans = [[], [], [], []];
+let schedules = [[], [], [], []];
+let mealStatuses = Array.from({length:4},()=>Array(14).fill("pending"));
 const TRACKING_KEY = "meal-planner-two-week-progress-v1-" + ChefAccounts.current().id;
 const HISTORY_KEY = "yes-chef-plan-history-v1-" + ChefAccounts.current().id;
 const SHOPPING_KEY = "yes-chef-shopping-checks-v1-" + ChefAccounts.current().id;
@@ -1087,11 +1087,92 @@ function shoppingCheckbox(key, label) {
   return check;
 }
 
-let weekPools = [[], []];
-let weekPurchases = [new Map(), new Map()];
-let weekLeftovers = [new Map(), new Map()];
+let weekPools = Array.from({length:4},()=>[]);
+let weekPurchases = Array.from({length:4},()=>new Map());
+let weekLeftovers = Array.from({length:4},()=>new Map());
 let unknownQuantities = [];
 const SLOT_NAMES = ["Lunch", "Dinner"];
+const HORIZON_BY_TIER={free:2,plus:3,premium:4};
+function activeWeeks(){return HORIZON_BY_TIER[ChefAccounts.current().tier]||2;}
+function configureHorizon(){
+  const n=activeWeeks();
+  document.querySelectorAll('.extra-week').forEach(el=>{const w=Number(el.dataset.weekControl||el.dataset.tab?.replace('week',''));el.hidden=w>n;});
+  $('find-recipes').textContent=`Generate ${n} Weeks`;
+  $('random-week').textContent=`Random ${n} Weeks`;
+}
+// Store all observed and modeled prices with evidence labels; never label modeled prices as real store quotes.
+let priceCatalog=new Map();
+fetch('./grocery-prices.json').then(r=>{if(!r.ok)throw Error('Price catalog unavailable');return r.json()}).then(data=>{
+ priceCatalog=new Map((data.items||[]).map(x=>[String(x.ingredient).toLowerCase(),x]));
+ renderTwoWeekInsights();
+}).catch(e=>console.warn('Price model unavailable:',e));
+const PRICE_UNITS={oz:28.3495,lb:453.592,g:1,kg:1000,ml:1,l:1000,'fl oz':29.5735,cup:236.588,pint:473.176,qt:946.353,gallon:3785.41};
+function modeledCost(item){
+ const row=priceCatalog.get(item.name);if(!row||!Number.isFinite(Number(row.price_usd)))return null;
+ const unit=String(row.package_unit||'').toLowerCase();const pack=Number(row.package_quantity);
+ if(!(pack>0))return null;
+ let quantity=pack;
+ const priceType=['ml','l','fl oz','cup','pint','qt','gallon'].includes(unit)?'volume':(['oz','lb','g','kg'].includes(unit)?'weight':'count');
+ if(priceType==='count' && item.type==='count')quantity=pack;
+ else if(priceType===item.type)quantity=pack*(PRICE_UNITS[unit]||1);
+ else if(item.type==='count'&&priceType==='weight'&&WHOLE_WEIGHTS[item.name])quantity=pack*(PRICE_UNITS[unit]||1)/WHOLE_WEIGHTS[item.name];
+ else if(item.type==='weight'&&priceType==='volume'&&CUP_WEIGHTS[item.name])quantity=pack*(PRICE_UNITS[unit]||1)*CUP_WEIGHTS[item.name]/ML_PER_CUP;
+ else return null;
+ return quantity>0?Math.ceil(Math.max(0,item.amount)/quantity-1e-8)*Number(row.price_usd):null;
+}
+function purchaseEstimate(){
+ let cost=0,baseline=0,priced=0,total=0,verified=0;
+ // Baseline: each week independently purchases required quantities, without carrying stock forward.
+ for(let w=0;w<activeWeeks();w++){
+  for(const item of weekPurchases[w].values()){total++;const n=modeledCost(item);if(n!==null){cost+=n;priced++;if(!/ILLUSTRATIVE/i.test(priceCatalog.get(item.name)?.status||''))verified++;}}
+  const standalone=buyForWeek(plans[w],new Map(),w+1,{recordUnknown:false});
+  for(const item of standalone.purchases.values()){const n=modeledCost(item);if(n!==null)baseline+=n;}
+ }
+ return {cost,baseline,savings:Math.max(0,baseline-cost),priced,total,verified};
+}
+function renderSavings(){
+ const x=purchaseEstimate();const fmt=n=>'$'+n.toFixed(2);
+ $('estimated-cost').textContent=x.priced?fmt(x.cost):'Not available';
+ $('estimated-savings').textContent=x.priced?fmt(x.savings):'Not available';
+ $('weekly-savings').textContent=x.priced?fmt(x.savings/activeWeeks()):'Not available';
+ let history=[];try{history=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]')}catch{}
+ const total=history.reduce((sum,h)=>sum+(Number(h.estimatedSavings)||0),0);
+ $('lifetime-savings').textContent=fmt(total);
+ $('price-coverage').textContent=`${x.priced}/${x.total} measured purchases matched to modeled prices; ${x.verified} matched entries use published listings. Unknown quantities and unmatched ingredients are excluded.`;
+}
+// Conservative week-level usability windows, not food-safety guarantees.
+function storageWeeks(name){
+ name=String(name).toLowerCase();
+ const catalogStorage=priceCatalog.get(name)?.storage;
+ if(/frozen|ice cream/.test(name)||catalogStorage==='frozen')return 16;
+ if(/raw chicken|chicken|turkey|fish|salmon|shrimp|prawn|seafood|ground beef|ground pork|fresh meat|lettuce|spinach|arugula|berries|strawberr|raspberr|mushroom|fresh herb|cilantro|parsley/.test(name))return 0;
+ if(/milk|yogurt|cream|broccoli|tomato|pepper|zucchini|cucumber|asparagus|avocado|banana|bread/.test(name))return 1;
+ if(/carrot|potato|onion|garlic|apple|cabbage|cheese|lemon|lime|celery/.test(name))return 2;
+ if(catalogStorage==='refrigerated')return 1;
+ return 52;
+}
+function usableInventory(inventory,week){
+ const filtered=new Map();
+ for(const [key,item] of inventory){if(week-(item.boughtWeek||1)<=storageWeeks(item.name))filtered.set(key,item);}
+ return filtered;
+}
+function recalculatePurchases(){
+ unknownQuantities=[];let inventory=new Map();
+ for(let w=0;w<activeWeeks();w++){
+  inventory=usableInventory(inventory,w+1);
+  const result=buyForWeek(plans[w],inventory,w+1);
+  weekPurchases[w]=result.purchases;
+  inventory=result.remaining;
+  // Tag inventory with the earliest usable purchase week (conservative for replenishments).
+  for(const [key,item] of inventory){
+   const previous=weekLeftovers[w-1]?.get(key);
+   item.boughtWeek=weekPurchases[w].has(key)?w+1:(previous?.boughtWeek||w+1);
+  }
+  weekLeftovers[w]=new Map([...inventory].map(([k,v])=>[k,{...v}]));
+ }
+ for(let w=activeWeeks();w<4;w++){weekPurchases[w]=new Map();weekLeftovers[w]=new Map();}
+}
+
 
 function requestedCounts(week) {
   return [...document.querySelectorAll(`#week-${week}-counts input`)]
@@ -1113,7 +1194,7 @@ function setupCounts(week) {
   updateCoverage();
 }
 function updateCoverage() {
-  for(let w=1;w<=2;w++) {
+  for(let w=1;w<=4;w++) {
     const count=requestedCounts(w).reduce((a,b)=>a+b,0);
     $(`week-${w}-coverage`).textContent = `${count} of 14 lunch/dinner slots covered; ${Math.max(0,14-count)} gaps${count>14?' (too many servings)':''}`;
   }
@@ -1131,7 +1212,7 @@ function addRequirements(target,meal,servings,week) {
   for(const x of scaledRequirements(meal,servings)) {
     if(!x.quantity) {
       const source=getIngredients(meal).find(y=>y.name===x.name);
-      if (!isDescriptorOnly(x.name) && !unknownQuantities.some(y=>y.week===week && y.name===x.name && y.recipe===meal.strMeal)) {
+      if (week !== -1 && !isDescriptorOnly(x.name) && !unknownQuantities.some(y=>y.week===week && y.name===x.name && y.recipe===meal.strMeal)) {
         unknownQuantities.push({week, name:x.name, recipe:meal.strMeal, original:source?.original||x.name, servings});
       }
       continue;
@@ -1142,9 +1223,9 @@ function addRequirements(target,meal,servings,week) {
     else target.set(key,{...x.quantity,name:x.name});
   }
 }
-function buyForWeek(plan,inventory,week) {
+function buyForWeek(plan,inventory,week,options={}) {
   const required=new Map();
-  for(const x of plan) addRequirements(required,x.meal,x.count,week);
+  for(const x of plan) addRequirements(required,x.meal,x.count,options.recordUnknown===false?-1:week);
   const purchases=new Map(); const remaining=new Map(inventory);
   for(const [key,need] of required) {
     const stock=remaining.get(key)?.amount||0;
@@ -1176,7 +1257,7 @@ function selectWeek(pool,counts,inventory,usedIds=new Set()) {
   const used=new Set(usedIds);
   for(const count of counts) {
     const currentFamilies = new Set(selected.map(x => x.meal.mealFamily));
-    const available = pool.filter(m => !used.has(m.idMeal));
+    const available = pool.filter(m => !used.has(String(m.idMeal)));
     // Favor different meal families, falling back only if the pool is narrow.
     const diverse = available.filter(m => m.mealFamily !== 'other' && !currentFamilies.has(m.mealFamily));
     const options = diverse.length ? diverse : available;
@@ -1186,7 +1267,7 @@ function selectWeek(pool,counts,inventory,usedIds=new Set()) {
       Math.max(0,meal.ingredients.length-9)*0.5}));
     ranked.sort((a,b)=>b.score-a.score);
     const meal=ranked[0].meal;
-    selected.push({meal,count});used.add(meal.idMeal);
+    selected.push({meal,count});used.add(String(meal.idMeal));
   }
   return selected;
 }
@@ -1278,10 +1359,7 @@ function updateMealStatus(week,index, status) {
 }
 function refreshPlanPurchases() {
   unknownQuantities=[];
-  const first=buyForWeek(plans[0],new Map(),1);
-  weekPurchases[0]=first.purchases;weekLeftovers[0]=first.remaining;
-  const second=buyForWeek(plans[1],first.remaining,2);
-  weekPurchases[1]=second.purchases;weekLeftovers[1]=second.remaining;
+  recalculatePurchases();
   saveProgress();renderCalendar();renderShopping();renderTwoWeekInsights();
 }
 function replacementCandidates(week,recipeIndex) {
@@ -1309,8 +1387,8 @@ function replacementCandidates(week,recipeIndex) {
 }
 function replacePlannedRecipe(week,recipeIndex,meal) {
   if(plans[week].some((x,j)=>j!==recipeIndex&&String(x.meal.idMeal)===String(meal.idMeal)) ||
-     plans[1-week].some(x=>String(x.meal.idMeal)===String(meal.idMeal))) {
-    setStatus('That recipe is already in your two-week plan.');return;
+     plans.some((weekPlan,w)=>w!==week&&weekPlan.some(x=>String(x.meal.idMeal)===String(meal.idMeal)))) {
+    setStatus('That recipe is already in your meal plan.');return;
   }
   if(schedules[week].some((j,i)=>j===recipeIndex&&mealStatuses[week][i]==='eaten')) {
     setStatus('This recipe has already been marked eaten. Uncheck Eaten on its servings before replacing it.');return;
@@ -1380,9 +1458,9 @@ function mealIcon(meal) {
 let draggingMeal=null;
 function renderCalendar() {
   const host=$('two-week-calendar');
-  const active=host.dataset.activeWeek||'1';
+  const active=Number(host.dataset.activeWeek||'1')<=activeWeeks()?host.dataset.activeWeek||'1':'1';
   host.replaceChildren();host.dataset.activeWeek=active;
-  for(let w=0;w<2;w++) {
+  for(let w=0;w<activeWeeks();w++) {
     const section=document.createElement('section');section.className='calendar-week';
     const eaten=mealStatuses[w].filter((x,i)=>x==='eaten'&&schedules[w][i]!==null).length;
     const total=plans[w].reduce((n,x)=>n+x.count,0);
@@ -1436,6 +1514,7 @@ function renderCalendar() {
   }
 }
 function renderTwoWeekInsights(){
+  if($('estimated-cost'))renderSavings();
   const panel=$('plan-analysis'); if(!panel)return;
   const entries=plans.flat().map(x=>x.meal);
   // Visibility is controlled by the tab UI, never by analysis rendering.
@@ -1450,10 +1529,10 @@ function renderTwoWeekInsights(){
   $('reused-ingredients').textContent=reused.length;
   // Only cataloged, measured packages are included in this estimate.
   let ratios=[];
-  for(const item of weekLeftovers[1].values()){
+  for(const item of weekLeftovers[activeWeeks()-1].values()){
     const catalog=PACKAGE_CATALOG[item.name];
     if(!catalog || catalog.type!==item.type)continue;
-    const bought=[...weekPurchases[0].values(),...weekPurchases[1].values()]
+    const bought=weekPurchases.slice(0,activeWeeks()).flatMap(m=>[...m.values()])
       .filter(x=>x.name===item.name && x.type===item.type)
       .reduce((s,x)=>s+x.amount,0);
     if(bought>0)ratios.push(item.amount/bought);
@@ -1485,7 +1564,7 @@ function renderTwoWeekInsights(){
 
 function renderShopping() {
   const host=$('grocery-list');host.replaceChildren();
-  for(let w=0;w<2;w++) {
+  for(let w=0;w<activeWeeks();w++) {
     const li=document.createElement('li');const heading=document.createElement('strong');heading.textContent=`Week ${w+1} purchases`;li.append(heading);
     const ul=document.createElement('ul');
     for(const item of [...weekPurchases[w].values()].sort((a,b)=>a.name.localeCompare(b.name))) {
@@ -1500,7 +1579,7 @@ function renderShopping() {
     const heading=document.createElement('h3');heading.textContent=`Unspecified quantities (${unknownQuantities.length})`;panel.append(heading);
     const description=document.createElement('p');description.textContent='These ingredients are still included in your meals and shopping checklist. Their amounts cannot be calculated reliably, so check the linked recipe before shopping.';panel.append(description);
     if(!unknownQuantities.length){const empty=document.createElement('p');empty.textContent='All ingredient quantities were recognized.';panel.append(empty);}
-    for(const week of [1,2]){
+    for(let week=1;week<=activeWeeks();week++){
       const items=unknownQuantities.filter(x=>x.week===week);
       if(!items.length)continue;
       const details=document.createElement('details');details.open=true;
@@ -1519,44 +1598,44 @@ function renderShopping() {
   }
 }
 async function generateTwoWeeks(random=false) {
-  if(isGenerating)return;
-  const counts=[requestedCounts(1),requestedCounts(2)];
-  if(counts.some(c=>c.reduce((a,b)=>a+b,0)>14)){setStatus('Each week can cover at most 14 lunch/dinner slots.');return;}
-  const requested=random?[]:$('ingredient-input').value.split(',').map(normalizeIngredient).filter(Boolean);
-  if(ChefAccounts.current().id!=='guest')ChefAccounts.save({preferredIngredients:$('ingredient-input').value,exclusions:$('exclude-input').value.split(',').map(x=>x.trim()).filter(Boolean)});
-  if(!random && !requested.length){setStatus('Enter preferred ingredients or choose Random Two Weeks.');return;}
-  isGenerating=true;$('find-recipes').disabled=true;$('random-week').disabled=true;
-  setStatus('Generating Week 1, calculating purchases, then planning Week 2...');
-  try {
-    const pool=await buildRecipePool(requested,120);
-    recipePool=pool;
-    const excluded=[...$('exclude-input').value.split(','),...ChefAccounts.current().exclusions].map(x=>x.trim().toLowerCase()).filter(Boolean);
-    const aliases=excluded.flatMap(x=>[x,normalizeIngredient(x)]).filter(Boolean);
-    const isExcluded=meal=>{
-      const ingredients=(meal.ingredients||[]).map(x=>String(x).toLowerCase());
-      const names=getIngredients(meal).map(x=>x.name);
-      return aliases.some(term=>{
-        const pattern=new RegExp(`(^|[^a-z])${escapeRegex(term)}(?:s|es)?([^a-z]|$)`,'i');
-        return ingredients.some(x=>pattern.test(x))||names.some(x=>pattern.test(x))||pattern.test(meal.strMeal||'');
-      });
-    };
-    const valid=pool.filter(m=>ChefAccounts.allows(m)&&Number.isInteger(m.servings)&&m.servings>0&&m.servings<=100&&!isExcluded(m));
-    if(valid.length<counts[0].length+counts[1].length)throw Error('Not enough matching recipes after exclusions. Try fewer restrictions or different preferred ingredients.');
-    preferredIngredients=requested;unknownQuantities=[];insightCandidatePool=valid;
-    plans[0]=selectWeek(valid,counts[0],new Map());
-    const first=buyForWeek(plans[0],new Map(),1);weekPurchases[0]=first.purchases;weekLeftovers[0]=first.remaining;
-    plans[1]=selectWeek(valid,counts[1],first.remaining,new Set(plans[0].map(x=>x.meal.idMeal)));
-    const second=buyForWeek(plans[1],first.remaining,2);weekPurchases[1]=second.purchases;weekLeftovers[1]=second.remaining;
-    schedules=plans.map(makeSchedule);mealStatuses=[Array(14).fill("pending"),Array(14).fill("pending")];saveProgress();renderCalendar();renderShopping();renderTwoWeekInsights();
-    setStatus(`Two weeks ready. Week 1: ${plans[0].reduce((n,x)=>n+x.count,0)} meals; Week 2: ${plans[1].reduce((n,x)=>n+x.count,0)} meals. Grocery amounts are estimates.`);
-  }catch(error){console.error(error);setStatus(error.message||'Unable to generate plan.');}
-  finally{isGenerating=false;$('find-recipes').disabled=false;$('random-week').disabled=false;}
+ if(isGenerating)return;
+ const n=activeWeeks();const counts=Array.from({length:n},(_,i)=>requestedCounts(i+1));
+ if(counts.some(c=>c.reduce((a,b)=>a+b,0)>14)){setStatus('Each week can cover at most 14 lunch/dinner slots.');return;}
+ const requested=random?[]:$('ingredient-input').value.split(',').map(normalizeIngredient).filter(Boolean);
+ if(ChefAccounts.current().id!=='guest')ChefAccounts.save({preferredIngredients:$('ingredient-input').value,exclusions:$('exclude-input').value.split(',').map(x=>x.trim()).filter(Boolean)});
+ if(!random&&!requested.length){setStatus('Enter preferred ingredients or choose Random Plan.');return;}
+ isGenerating=true;$('find-recipes').disabled=true;$('random-week').disabled=true;
+ setStatus(`Planning ${n} weeks and coordinating groceries...`);
+ try {
+  const pool=await buildRecipePool(requested,Math.max(120,counts.flat().length*6));recipePool=pool;
+  const excluded=[...$('exclude-input').value.split(','),...(ChefAccounts.current().exclusions||[])].map(x=>x.trim().toLowerCase()).filter(Boolean);
+  const aliases=excluded.flatMap(x=>[x,normalizeIngredient(x)]).filter(Boolean);
+  const isExcluded=meal=>{const text=[meal.strMeal,...(meal.ingredients||[]),...getIngredients(meal).map(x=>x.name)].join(' ').toLowerCase();return aliases.some(term=>new RegExp(`(^|[^a-z])${escapeRegex(term)}(?:s|es)?([^a-z]|$)`,'i').test(text));};
+  const valid=pool.filter(m=>ChefAccounts.allows(m)&&Number.isInteger(m.servings)&&m.servings>0&&m.servings<=100&&!isExcluded(m));
+  if(valid.length<counts.flat().length)throw Error('Not enough matching recipes after exclusions. Try fewer restrictions or different preferred ingredients.');
+  preferredIngredients=requested;insightCandidatePool=valid;plans=[[],[],[],[]];
+  const used=new Set();let inventory=new Map();
+  for(let w=0;w<n;w++){
+    inventory=usableInventory(inventory,w+1);
+    plans[w]=selectWeek(valid,counts[w],inventory,used);
+    plans[w].forEach(x=>used.add(String(x.meal.idMeal)));
+    const result=buyForWeek(plans[w],inventory,w+1,{recordUnknown:false});
+    inventory=result.remaining;
+    for(const [key,item] of inventory){const prev=weekLeftovers[w-1]?.get(key);item.boughtWeek=result.purchases.has(key)?w+1:(prev?.boughtWeek||w+1);}
+    weekLeftovers[w]=new Map([...inventory].map(([k,v])=>[k,{...v}]));
+  }
+  recalculatePurchases();schedules=plans.map(makeSchedule);mealStatuses=Array.from({length:4},()=>Array(14).fill('pending'));
+  shoppingChecks={};localStorage.removeItem(SHOPPING_KEY);
+  saveProgress();renderCalendar();renderShopping();renderTwoWeekInsights();
+  setStatus(`${n} weeks ready! Prices and savings are estimates, not verified spending.`);
+ }catch(error){console.error(error);setStatus(error.message||'Unable to generate plan.');}
+ finally{isGenerating=false;$('find-recipes').disabled=false;$('random-week').disabled=false;}
 }
 function archiveCurrentPlan() {
   if (ChefAccounts.current().id === 'guest' || !plans.some(week=>week.length)) return false;
   try {
     const history=JSON.parse(localStorage.getItem(HISTORY_KEY)||'[]');
-    history.unshift({savedAt:new Date().toISOString(), plans:plans.map(week=>week.map(x=>({id:x.meal.idMeal,count:x.count}))), schedules:schedules.map(a=>[...a]), mealStatuses:mealStatuses.map(a=>[...a])});
+    history.unshift({estimatedSavings:purchaseEstimate().savings,savedAt:new Date().toISOString(), plans:plans.map(week=>week.map(x=>({id:x.meal.idMeal,count:x.count}))), schedules:schedules.map(a=>[...a]), mealStatuses:mealStatuses.map(a=>[...a])});
     localStorage.setItem(HISTORY_KEY,JSON.stringify(history.slice(0,20)));
     return true;
   } catch(error) {console.warn('Could not archive plan',error);return false;}
@@ -1579,20 +1658,20 @@ function renderPlanHistory() {
 function clearCalendar() {
   if(isGenerating)return;
   if(!plans.some(week=>week.length)){setStatus('Your calendar is already empty.');return;}
-  if(!confirm('Clear both weeks? The current plan will be saved to this profile’s completed plans.'))return;
+  if(!confirm('Clear your calendar? The current plan will be saved to this profile’s completed plans.'))return;
   const saved=archiveCurrentPlan();
   resetTwoWeeks();renderPlanHistory();
   setStatus(saved?'Calendar cleared. Your previous meals are saved in Account → Completed plans.':'Calendar cleared. Guest plans are not saved.');
 }
 function resetTwoWeeks() {
   if(isGenerating)return;
-  insightCandidatePool=[];plans=[[],[]];schedules=[[],[]];mealStatuses=[Array(14).fill("pending"),Array(14).fill("pending")];
+  insightCandidatePool=[];plans=[[],[],[],[]];schedules=[[],[],[],[]];mealStatuses=Array.from({length:4},()=>Array(14).fill("pending"));
   try { localStorage.removeItem(TRACKING_KEY);localStorage.removeItem(SHOPPING_KEY); } catch {} shoppingChecks={};
-  weekPurchases=[new Map(),new Map()];weekLeftovers=[new Map(),new Map()];
+  weekPurchases=Array.from({length:4},()=>new Map());weekLeftovers=Array.from({length:4},()=>new Map());
   $('ingredient-input').value='';$('exclude-input').value=(ChefAccounts.current().exclusions||[]).join(', ');$('two-week-calendar').replaceChildren();$('grocery-list').replaceChildren();
-  renderTwoWeekInsights();setStatus('Choose ingredients and generate your two-week plan.');
+  renderTwoWeekInsights();setStatus('Choose ingredients and generate your meal plan.');
 }
-for(let w=1;w<=2;w++){$(`week-${w}-unique`).addEventListener('change',()=>setupCounts(w));setupCounts(w);}
+for(let w=1;w<=4;w++){$(`week-${w}-unique`).addEventListener('change',()=>setupCounts(w));setupCounts(w);}
 $('find-recipes').addEventListener('click',()=>generateTwoWeeks(false));
 $('random-week').addEventListener('click',()=>generateTwoWeeks(true));
 $('reset-button').addEventListener('click',resetTwoWeeks);
@@ -1608,15 +1687,15 @@ window.ChefRestoringPlan=true;
     const pool=await loadRecipeDatabase();
     const byId=new Map(pool.map(m=>[String(m.id),{...m,idMeal:m.id,strMeal:m.title,strCategory:m.category}]));
     const restored=saved.plans.map(week=>week.map(x=>({meal:byId.get(String(x.id)),count:x.count})));
-    if(restored.length!==2 || restored.some(week=>week.some(x=>!x.meal)))return;
+    if(restored.length<2 || restored.length>4 || restored.some(week=>week.some(x=>!x.meal)))return;
     plans=restored;
     // Each account restores only its own saved plan and preferences.
     schedules=saved.schedules.map(a=>a.slice(0,14));
     mealStatuses=(saved.mealStatuses||[]).map(a=>a.slice(0,14));
-    if(mealStatuses.length!==2 || mealStatuses.some(a=>a.length!==14))mealStatuses=[Array(14).fill('pending'),Array(14).fill('pending')];
+    if(mealStatuses.length!==saved.plans.length || mealStatuses.some(a=>a.length!==14))mealStatuses=Array.from({length:saved.plans.length},()=>Array(14).fill('pending'));
+    while(plans.length<4){plans.push([]);schedules.push([]);mealStatuses.push(Array(14).fill('pending'));}
     unknownQuantities=[];
-    const first=buyForWeek(plans[0],new Map(),1);weekPurchases[0]=first.purchases;weekLeftovers[0]=first.remaining;
-    const second=buyForWeek(plans[1],first.remaining,2);weekPurchases[1]=second.purchases;weekLeftovers[1]=second.remaining;
+    recalculatePurchases();
     insightCandidatePool=pool.filter(recipeEligible).map(m=>({...m,idMeal:m.id,strMeal:m.title,strCategory:m.category}));
     renderCalendar();renderShopping();renderTwoWeekInsights();
     setStatus('Your saved meal schedule and eaten/skipped progress were restored.');
@@ -1625,4 +1704,7 @@ window.ChefRestoringPlan=true;
 })();
 
 ChefAccounts.init();
+configureHorizon();
+$('account-tier').addEventListener('change',()=>{configureHorizon();renderCalendar();renderShopping();renderTwoWeekInsights();});
+$('print-groceries').addEventListener('click',()=>window.print());
 loadRecipeDatabase().then(data=>{window.ChefRecipeLookup=new Map(data.map(m=>[String(m.id),m]));ChefAccounts.refresh();renderPlanHistory()}).catch(()=>{renderPlanHistory()});

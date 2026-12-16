@@ -10,12 +10,13 @@
 
   <title>Yes Chef!</title>
 
-  <link rel="stylesheet" href="style.css?v=accounts-2-refresh-8">
+  <link rel="stylesheet" href="style.css?v=horizon-20261216">
 </head>
 
 <body>
 
   <header>
+    <button id="profile-shortcut" class="profile-shortcut" type="button" data-tab="account" aria-label="Open account settings">👤 Account</button>
     <div class="eyebrow">YOUR EVERYDAY MEAL COMPANION</div>
     <h1>Yes Chef!</h1>
 
@@ -28,9 +29,11 @@
     <button class="app-tab is-active" type="button" data-tab="plan">Plan</button>
     <button class="app-tab" type="button" data-tab="week1">Week 1</button>
     <button class="app-tab" type="button" data-tab="week2">Week 2</button>
+    <button class="app-tab extra-week" type="button" data-tab="week3" hidden>Week 3</button>
+    <button class="app-tab extra-week" type="button" data-tab="week4" hidden>Week 4</button>
     <button class="app-tab" type="button" data-tab="groceries">Grocery list</button>
     <button class="app-tab" type="button" data-tab="insights">Insights</button>
-    <button class="app-tab" type="button" data-tab="account">Account</button>
+
   </nav>
   <main>
 
@@ -67,6 +70,8 @@
           <fieldset><legend>Week 2</legend><label for="week-2-unique">Unique meals to cook</label>
             <select id="week-2-unique"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option></select>
             <div id="week-2-counts" class="repeat-controls"></div><p id="week-2-coverage" aria-live="polite"></p></fieldset>
+          <fieldset class="extra-week" data-week-control="3" hidden><legend>Week 3</legend><label for="week-3-unique">Unique meals to cook</label><select id="week-3-unique"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option></select><div id="week-3-counts" class="repeat-controls"></div><p id="week-3-coverage" aria-live="polite"></p></fieldset>
+          <fieldset class="extra-week" data-week-control="4" hidden><legend>Week 4</legend><label for="week-4-unique">Unique meals to cook</label><select id="week-4-unique"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option></select><div id="week-4-counts" class="repeat-controls"></div><p id="week-4-coverage" aria-live="polite"></p></fieldset>
         </div>
       </div>
       <div class="button-group">
@@ -74,13 +79,13 @@
         <button
           type="button"
           id="find-recipes">
-          Generate Two Weeks
+          Generate My Plan
         </button>
 
         <button
           type="button"
           id="random-week">
-          Random Two Weeks
+          Random Plan
         </button>
 
         <button
@@ -147,6 +152,7 @@
     </div>
   </div>
 
+  <div class="savings-summary" aria-live="polite"><h3>Estimated grocery savings · planning model</h3><div class="savings-metrics"><div><small>Current plan purchases</small><strong id="estimated-cost">—</strong></div><div><small>Potential avoided repeat purchases</small><strong id="estimated-savings">—</strong></div><div><small>Estimated savings per week</small><strong id="weekly-savings">—</strong></div><div><small>Completed-plan total (this profile)</small><strong id="lifetime-savings">—</strong></div></div><p id="price-coverage"></p><small>Illustrative Whole Foods-reference model: most prices are assumptions, not verified store quotes. Savings compare independent weekly purchases with carried-forward usable inventory, not actual household spending. No guarantee of savings.</small></div>
   <div id="reuse-details" class="reuse-details"></div>
   <div class="comparison-results">
     <h3>Optimized vs. Random Meal Plans</h3>
@@ -173,9 +179,10 @@
       <h2>Grocery lists</h2>
 
       <p>
-        A simple shopping checklist for each week. Week 2 uses measured ingredients remaining from Week 1.
+        A simple shopping checklist for each week. Measured leftovers carry forward across weeks only while estimated to remain usable.
       </p>
 
+      <button id="print-groceries" type="button" class="print-button">🖨 Print grocery list</button>
       <ul id="grocery-list">
         <!-- JavaScript generates grocery items here -->
       </ul>
@@ -190,13 +197,13 @@
   <label for="account-picker">Saved profiles</label><select id="account-picker"></select>
   <label for="account-name">Create a local profile</label><input id="account-name" type="text" maxlength="40" placeholder="Display name">
   <button id="account-create" type="button">Create profile</button><p id="account-message" role="status"></p>
-  <button id="account-plans-button" type="button" class="account-plans-button">Plans · Compare features</button><label for="account-tier">Demo subscription</label><select id="account-tier"><option value="free">Free — 5 favorites</option><option value="plus">Plus — 25 favorites</option><option value="premium">Premium — unlimited favorites</option></select>
+  <button id="account-plans-button" type="button" class="account-plans-button">Plans · Compare features</button><label for="account-tier">Demo subscription</label><select id="account-tier"><option value="free">Free — 2 weeks</option><option value="plus">Plus — 3 weeks</option><option value="premium">Premium — 4 weeks</option></select>
   <small>Demo only: this does not grant or verify paid access.</small></div>
   <div class="account-card"><h3>My dietary preferences</h3><p class="diet-disclaimer" role="note"><strong>Dietary safety notice:</strong> Dietary labels and ingredient filters are estimates based on available recipe information. We cannot guarantee that any recipe meets vegan, vegetarian, gluten-free, allergy, or other dietary requirements. Always double-check the original recipe, ingredient packaging, and possible cross-contact before preparing or eating a meal.</p><label for="account-diet">Dietary preference</label>
   <select id="account-diet"><option value="none">No preference</option><option value="vegan">Vegan</option><option value="vegetarian">Vegetarian</option><option value="gluten-free">Gluten-free</option></select>
   <label for="account-exclusions">Ingredients to avoid (comma-separated)</label><textarea id="account-exclusions" rows="3" placeholder="e.g. peanuts, mushrooms"></textarea>
   <button id="account-save" type="button">Save preferences</button><p class="input-note">Diet filters are conservative estimates, not certified allergen screening. Check original recipes and labels.</p></div></div>
-  <div class="account-card"><h3>Completed plans</h3><p>Cleared two-week plans are kept here for this profile (up to 20).</p><div id="plan-history"></div></div>
+  <div class="account-card"><h3>Completed plans</h3><p>Cleared meal plans are kept here for this profile (up to 20).</p><div id="plan-history"></div></div>
   <div class="account-card"><h3>Favorite recipes <span id="favorite-count"></span></h3><p>Tap ☆ Favorite on a meal in your calendar to save it here.</p><div id="account-favorites"></div></div>
 </section>
   </main>
@@ -213,9 +220,9 @@
   <!-- JAVASCRIPT -->
 
   <script src="ingredients.js?v=20261201-swap"></script>
-  <script src="account.js?v=plans-20261208"></script>
-  <script src="script.js?v=plans-20261208"></script>
-  <script src="ui.js?v=plans-20261208"></script>
+  <script src="account.js?v=horizon-20261216"></script>
+  <script src="script.js?v=horizon-20261216"></script>
+  <script src="ui.js?v=horizon-20261216"></script>
 
 </body>
 </html>
