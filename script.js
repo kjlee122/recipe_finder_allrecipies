@@ -136,7 +136,8 @@ function isDescriptorOnly(value) {
   const label = String(value || "").toLowerCase().trim()
     .replace(/^[,;:()\s]+|[,;:()\s.]+$/g, "")
     .replace(/\s+/g, " ");
-  return !label || NON_INGREDIENT_LABELS.has(label) || /^(?:(?:lightly|slightly|well|gently|thoroughly)\s+)?(?:beaten|divided|chopped|drained|softened|melted|thawed)(?:\s+(?:to mix|well|for mixing))?$/.test(label);
+  return !label || NON_INGREDIENT_LABELS.has(label) ||
+    /^(?:coarsely|finely|roughly|thinly|lightly|freshly|well|gently|thoroughly|pressed|torn|coarsely ground|finely ground|stemmed|zested|juiced|deveined|pitted|cut into.*|cut in.*|cut.*pieces|.*and deveined)$/.test(label);
 }
 function cleanIngredientLabel(value) {
   return String(value || "")
@@ -145,29 +146,64 @@ function cleanIngredientLabel(value) {
     .replace(/\s+/g, " ").trim();
 }
 
-// ============================================
-// RECIPE INGREDIENTS
-// ============================================
-
+// The source dataset sometimes separates preparation words into their own entries.
+// Keep the original text for review, but never treat those fragments as groceries.
+const AMOUNT_PATTERN = String.raw`(?:\d+(?:\.\d+)?(?:\s+\d+\/\d+|\s*[¼½¾⅓⅔⅛⅜⅝⅞])?|\d+\/\d+|[¼½¾⅓⅔⅛⅜⅝⅞])`;
+const UNIT_PATTERN = String.raw`(?:fluid\s+ounces?|fl\.?\s*oz|tablespoons?|teaspoons?|tbsp|tsp|cups?|pints?|quarts?|gallons?|ounces?|oz|pounds?|lbs?|lb|kilograms?|kg|grams?|g|milliliters?|ml|liters?|l|cloves?|slices?|pieces?|bunches?|heads?|cans?|tins?|packages?|packets?|containers?|jars?|sticks?|sprigs?)`;
+const AMOUNT_RE = new RegExp(`^(${AMOUNT_PATTERN})(?=\\s|$)`,'i');
+const UNIT_RE = new RegExp(`^(${UNIT_PATTERN})(?=\\s|$)`,'i');
+function extractIngredient(raw) {
+  let text = String(raw || '').trim();
+  if (!text || isDescriptorOnly(text)) return null;
+  const original = text;
+  let measure = '';
+  let packageSize = null;
+  const countMatch = text.match(AMOUNT_RE);
+  if (countMatch) {
+    measure = countMatch[1];
+    text = text.slice(countMatch[0].length).trim();
+    // E.g. 1 (16 ounce) package pasta, or 8 (6 ounce) chicken cutlets.
+    const packageMatch = text.match(/^\(([^)]+)\)\s*/);
+    if (packageMatch) {
+      packageSize = packageMatch[1];
+      text = text.slice(packageMatch[0].length).trim();
+    }
+    const unitMatch = text.match(UNIT_RE) || text.match(/^((?:thin|thick)\s+slices?)(?=\s|$)/i);
+    if (unitMatch) {
+      measure += ' ' + unitMatch[1].replace(/^(?:thin|thick)\s+/i,'');
+      text = text.slice(unitMatch[0].length).trim();
+    }
+  } else {
+    // '1 pint' is measured; a standalone 'pint' is a unit with implicit one.
+    const unitMatch = text.match(UNIT_RE) || text.match(/^((?:thin|thick)\s+slices?)(?=\s|$)/i);
+    if (unitMatch) {
+      measure = '1 ' + unitMatch[1];
+      text = text.slice(unitMatch[0].length).trim();
+    }
+  }
+  // Preserve package size as a mass/volume measurement when unambiguous.
+  if (packageSize) {
+    const pkg = packageSize.match(new RegExp(`^(${AMOUNT_PATTERN})\\s+(${UNIT_PATTERN})$`,'i'));
+    if (pkg) {
+      const count = parseNumber(measure.split(' ')[0]);
+      const per = parseNumber(pkg[1]);
+      const unit = pkg[2].toLowerCase();
+      const convertible = Object.entries(UNITS).find(([key]) => key === unit);
+      if (convertible && Number.isFinite(count) && Number.isFinite(per)) {
+        const [type, factor] = convertible[1];
+        packageSize = {amount:count*per*factor,type,unit:''};
+      } else packageSize = null;
+    } else packageSize = null;
+  }
+  text = text.replace(/^of\s+/i,'').replace(/^(?:large|medium|small|extra large|extra small|fresh|dried|boneless|skinless|packed)\s+/i,'');
+  text = text.replace(/,.*$/,'').replace(/\s*\([^)]*\)/g,'').trim();
+  const name = normalizeIngredient(cleanIngredientLabel(text));
+  if (!name || isDescriptorOnly(name)) return null;
+  return {name, measure, original, packageSize};
+}
 function getIngredients(meal) {
   if (ingredientCache.has(meal)) return ingredientCache.get(meal);
-  const items = (meal.ingredients || []).filter(raw => !isDescriptorOnly(raw)).map(raw => {
-    // Preserve the original ingredient text for the grocery list.
-    // Quantity parsing is best-effort; ambiguous entries remain unspecified.
-    const match = raw.match(/^((?:\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\/\d+)(?:\s+(?:\d+\/\d+))?\s*(?:(?:cups?|tsp|tbsp|tablespoons?|teaspoons?|ounces?|oz|lbs?|pounds?|grams?|g|kg|ml|liters?|cloves?|cans?|packages?|slices?|pieces?)\b)?)/i);
-    const measure = match ? match[1].trim() : "";
-    let name = raw.slice(match ? match[0].length : 0).trim()
-      .replace(/^\([^)]*\)\s*/, "")
-      .replace(/^(?:of\s+)/i, "")
-      .replace(/,.*$/, "")
-      .replace(/\s*\([^)]*\)/g, "")
-      .replace(/^(?:large|medium|small|fresh|dried|boneless|skinless|packed)\s+/i, "").trim();
-    // For entries like '1 (15 ounce) can beans', retain the full text
-    // rather than inventing a numerical quantity.
-    if (!name || /^(?:can|package|cup|tablespoon|teaspoon)\s/i.test(name)) name = raw;
-    name = cleanIngredientLabel(name);
-    return {name: normalizeIngredient(name), measure, original: raw};
-  }).filter(x => x.name && !isDescriptorOnly(x.name));
+  const items = (meal.ingredients || []).map(extractIngredient).filter(Boolean);
   ingredientCache.set(meal, items);
   return items;
 }
@@ -421,70 +457,23 @@ function parseNumber(value) {
   return total;
 }
 
-function parseMeasurement(name, raw) {
-  const text = cleanMeasure(raw)
-    .replace(/^(a|an)\s+/, "1 ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  const match = text.match(
-    /^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?\s*[¼½¾⅓⅔⅛⅜⅝⅞]|[¼½¾⅓⅔⅛⅜⅝⅞]|\d+(?:\.\d+)?)\s*(.*)$/
-  );
-
+function parseMeasurement(name, raw, packageSize = null) {
+  if (packageSize) return {...packageSize};
+  const text = cleanMeasure(raw).replace(/^(a|an)\s+/, '1 ').replace(/\s+/g,' ').trim();
+  const match = text.match(new RegExp(`^(${AMOUNT_PATTERN})(?:\\s+(.*))?$`,'i'));
   if (!match) return null;
-
   const amount = parseNumber(match[1]);
-
-  if (!Number.isFinite(amount) || amount <= 0) {
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  let unit = (match[2] || '').trim().toLowerCase();
+  if (!unit) return {amount,type:'count',unit:name==='garlic'?'clove':'whole'};
+  if (unit === 'stick' || unit === 'sticks') {
+    if (name === 'butter' || name.endsWith(' butter')) return {amount:amount*113.398,type:'weight',unit:''};
     return null;
   }
-
-  const unit = match[2]
-    .trim()
-    .replace(/\.$/, "")
-    .replace(
-      /^(extra large|extra small|large|medium|small)\b\s*/,
-      ""
-    );
-
-  if (!unit) {
-    if (name === "garlic") {
-      return {
-        amount,
-        type: "count",
-        unit: "clove"
-      };
-    }
-
-    if (COUNTABLE.has(name)) {
-      return {
-        amount,
-        type: "count",
-        unit: name === "bay leaves"
-          ? "leaf"
-          : "whole"
-      };
-    }
-
-    return null;
-  }
-
-  if (UNITS[unit]) {
-    return {
-      amount: amount * UNITS[unit][1],
-      type: UNITS[unit][0],
-      unit: ""
-    };
-  }
-
-  if (COUNT_UNITS[unit]) {
-    return {
-      amount,
-      type: "count",
-      unit: COUNT_UNITS[unit]
-    };
-  }
-
+  if (unit === 'jar' || unit === 'container' || unit === 'package') return {amount,type:'count',unit};
+  if (unit === 'sprig' || unit === 'sprigs') return {amount,type:'count',unit:'sprig'};
+  if (UNITS[unit]) return {amount:amount*UNITS[unit][1],type:UNITS[unit][0],unit:''};
+  if (COUNT_UNITS[unit]) return {amount,type:'count',unit:COUNT_UNITS[unit]};
   return null;
 }
 
@@ -1249,9 +1238,9 @@ function updateCoverage() {
 function scaledRequirements(meal, servings) {
   const factor=servings / meal.servings;
   return getIngredients(meal).filter(x=>!isCookingWater(x.name)).map(x=>{
-    const parsed=parseMeasurement(x.name,x.measure);
+    const parsed=parseMeasurement(x.name,x.measure,x.packageSize);
     const quantity=parsed ? normalizeShoppingQuantity(x.name,parsed) : null;
-    return {name:x.name,quantity:quantity?{...quantity,amount:quantity.amount*factor}:null};
+    return {name:x.name,original:x.original,measure:x.measure,quantity:quantity?{...quantity,amount:quantity.amount*factor}:null};
   });
 }
 function keyFor(name,quantity) {return `${name}|${quantity.type}|${quantity.unit||''}`;}
@@ -1260,7 +1249,7 @@ function addRequirements(target,meal,servings,week) {
     if(!x.quantity) {
       const source=getIngredients(meal).find(y=>y.name===x.name);
       if (week !== -1 && !isDescriptorOnly(x.name) && !unknownQuantities.some(y=>y.week===week && y.name===x.name && y.recipe===meal.strMeal)) {
-        unknownQuantities.push({week, name:x.name, recipe:meal.strMeal, original:source?.original||x.name, servings});
+        unknownQuantities.push({week, name:x.name, recipe:meal.strMeal, original:source?.original||x.name, servings, reviewType:/\bto taste\b|\bas needed\b/i.test(source?.original||'')?'unspecified':'unconverted'});
       }
       continue;
     }
@@ -1623,8 +1612,8 @@ function renderShopping() {
   const panel=$('unspecified-quantities');
   if(panel){
     panel.replaceChildren();
-    const heading=document.createElement('h3');heading.textContent=`Unspecified quantities (${unknownQuantities.length})`;panel.append(heading);
-    const description=document.createElement('p');description.textContent='These ingredients are still included in your meals and shopping checklist. Their amounts cannot be calculated reliably, so check the linked recipe before shopping.';panel.append(description);
+    const heading=document.createElement('h3');heading.textContent=`Ingredients needing review (${unknownQuantities.length})`;panel.append(heading);
+    const description=document.createElement('p');description.textContent='These ingredients have missing or non-convertible quantities. The original recipe wording is preserved for shopping; review before ordering. Savings estimates may be incomplete.';panel.append(description);
     if(!unknownQuantities.length){const empty=document.createElement('p');empty.textContent='All ingredient quantities were recognized.';panel.append(empty);}
     for(let week=1;week<=activeWeeks();week++){
       const items=unknownQuantities.filter(x=>x.week===week);
@@ -1636,7 +1625,7 @@ function renderShopping() {
         const li=document.createElement('li');
         const check=shoppingCheckbox(`unknown:${week}:${item.name}:${item.recipe}`,`Purchased ${item.name} for ${item.recipe}`);li.classList.toggle('is-purchased',check.checked);
         const content=document.createElement('span');
-        const strong=document.createElement('strong');strong.textContent=item.name;
+        const strong=document.createElement('strong');strong.textContent=`${item.name} — ${item.reviewType==='unspecified'?'Quantity not specified':'Original measurement needs review'}`;
         const recipe=document.createElement('small');recipe.textContent=`${item.recipe} · ${item.servings} planned serving(s) · Original: ${item.original}`;
         content.append(strong,recipe);li.append(check,content);list.append(li);
       }
@@ -1766,7 +1755,7 @@ function groceryExportRows() {
     }
     for(const item of unknownQuantities.filter(x=>x.week===w+1)) {
       const key=`unknown:${w+1}:${item.name}:${item.recipe}`;
-      rows.push({week:w+1,ingredient:item.name,quantity:'Unspecified',recipe:item.recipe,status:shoppingChecks[key]?'Purchased':'To buy',note:`Check recipe: ${item.original}`});
+      rows.push({week:w+1,ingredient:item.name,quantity:item.reviewType==='unspecified'?'Unspecified':item.original,recipe:item.recipe,status:shoppingChecks[key]?'Purchased':'To buy',note:`Review original recipe: ${item.original}`});
     }
   }
   return rows;
