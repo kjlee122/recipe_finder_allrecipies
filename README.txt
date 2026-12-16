@@ -40,3 +40,9 @@ IMPORTANT LIMITATIONS
 FUTURE DIRECTION
 A retailer integration could provide real prices, store pickup and
 sponsored placements with clear disclosure. This is not implemented.
+
+PLANNING-HORIZON SAVINGS PREVIEW (December 2026)
+- Each generation prepares a four-week sequence, but the calendar and shopping list show only the weeks allowed by the selected demo tier (Free 2, Plus 3, Premium 4).
+- Under Insights, Free sees modeled Plus and Premium savings previews; Plus sees Premium; Premium sees no upgrade preview.
+- Projections use the generated recipes, modeled prices, and carryover inventory. They are not guaranteed savings or evidence that more weeks automatically improve weekly savings.
+- Demo-tier restrictions are client-side presentation controls, not secure subscription enforcement. Real billing and authorization would need a backend.
