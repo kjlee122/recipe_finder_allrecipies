@@ -1091,10 +1091,10 @@ function configureHorizon(){
 }
 // Store all observed and modeled prices with evidence labels; never label modeled prices as real store quotes.
 let priceCatalog=new Map();
-fetch('./grocery-prices.json').then(r=>{if(!r.ok)throw Error('Price catalog unavailable');return r.json()}).then(data=>{
+fetch('./grocery-catalog.json').then(r=>{if(!r.ok)throw Error('Price catalog unavailable');return r.json()}).then(data=>{
  priceCatalog=new Map((data.items||[]).map(x=>[String(x.ingredient).toLowerCase(),x]));
  renderTwoWeekInsights();
-}).catch(e=>console.warn('Price model unavailable:',e));
+}).catch(e=>{console.warn('Price model unavailable:',e);if($('price-coverage'))$('price-coverage').textContent='Reference price catalog unavailable; cost estimates cannot be calculated.';});
 const PRICE_UNITS={oz:28.3495,lb:453.592,g:1,kg:1000,ml:1,l:1000,'fl oz':29.5735,cup:236.588,pint:473.176,qt:946.353,gallon:3785.41};
 // Explicit grocery-product categories. Avoid fuzzy substring matches (e.g. fish vs fish sauce).
 const PRICE_ALIASES={
@@ -1113,30 +1113,45 @@ const PRICE_ALIASES={
  'lemon-infused white balsamic vinegar':'balsamic vinegar','dry white wine':'white wine',
  'unsalted butter':'butter','fillets salmon':'salmon',
  'spicy flavored tempeh':'tempeh','taco seasoning mix':'taco seasoning',
- 'olive oil':'olive oil','garlic':'garlic'
+ 'olive oil':'olive oil','garlic':'garlic', 'fresh salmon':'salmon','salmon steaks':'salmon','fresh basil':'basil','coarsely ground pepper':'black pepper','shredded parmesan cheese':'parmesan cheese','whole milk':'milk','scallion':'scallions','spring onion':'scallions','chicken breast half':'chicken breast','skinless chicken breast':'chicken breast'
 };
 function priceKey(name){
  const normalized=String(name||'').toLowerCase().trim().replace(/\s+/g,' ');
  return PRICE_ALIASES[normalized]||normalized;
 }
+// Convert an ingredient requirement into the units of a purchasable grocery product.
+// Reject ambiguous conversions rather than assigning a falsely precise price.
+const REFERENCE_COUNT_WEIGHTS={
+ 'garlic':{clove:5,whole:45},'scallions':{whole:15},'chicken wings':{whole:90},
+ 'salmon':{whole:170},'chicken breast':{whole:170},'beef tenderloin':{whole:200},
+ 'prosciutto':{slice:14},'lemons':{slice:12},'butter':{stick:113.4}
+};
 function pricePackage(item){
  const key=priceKey(item.name),row=priceCatalog.get(key);
  if(!row||!(Number(row.price_usd)>0)||!(Number(row.package_quantity)>0))return null;
- const unit=String(row.package_unit||'').toLowerCase(), pack=Number(row.package_quantity);
+ const unit=String(row.package_unit||'').toLowerCase(),pack=Number(row.package_quantity);
  const kind=['ml','l','fl oz','cup','pint','qt','gallon'].includes(unit)?'volume':(['oz','lb','g','kg'].includes(unit)?'weight':'count');
  let quantity=null;
- if(kind===item.type)quantity=pack*(PRICE_UNITS[unit]||1);
- else if(item.type==='count'&&kind==='weight'&&WHOLE_WEIGHTS[key])quantity=pack*(PRICE_UNITS[unit]||1)/WHOLE_WEIGHTS[key];
- else if(item.type==='weight'&&kind==='count'&&WHOLE_WEIGHTS[key]&&unit==='count')quantity=pack*WHOLE_WEIGHTS[key];
+ if(kind===item.type){
+   if(kind==='count'){
+     if(unit==='count' && (!item.unit||item.unit==='whole'))quantity=pack;
+     else if(unit===item.unit)quantity=pack;
+   }else quantity=pack*(PRICE_UNITS[unit]||1);
+ }else if(item.type==='count'&&kind==='weight'){
+   const grams=REFERENCE_COUNT_WEIGHTS[key]?.[item.unit||'whole'] || (item.unit==='whole'?WHOLE_WEIGHTS[key]:null);
+   if(grams)quantity=pack*(PRICE_UNITS[unit]||1)/grams;
+ }else if(item.type==='weight'&&kind==='count'&&unit==='count'&&WHOLE_WEIGHTS[key])quantity=pack*WHOLE_WEIGHTS[key];
  else if(item.type==='weight'&&kind==='volume'&&CUP_WEIGHTS[key])quantity=pack*(PRICE_UNITS[unit]||1)*CUP_WEIGHTS[key]/ML_PER_CUP;
  else if(item.type==='volume'&&kind==='weight'&&LIQUID_DENSITIES[key])quantity=pack*(PRICE_UNITS[unit]||1)/LIQUID_DENSITIES[key];
- // Unknown package count or conversion: refuse to guess a price.
  if(!(quantity>0))return null;
  return {key,row,quantity};
 }
 function modeledCost(item){
  const pack=pricePackage(item);
- return pack?Math.ceil(Math.max(0,item.amount)/pack.quantity-1e-8)*Number(pack.row.price_usd):null;
+ if(!pack)return null;
+ const packages=Math.max(0,item.amount)/pack.quantity;
+ const count=pack.row.purchase_mode==='by_weight'?packages:Math.ceil(packages-1e-8);
+ return count*Number(pack.row.price_usd);
 }
 function auditPricing(weeks){
  let cost=0,baseline=0,priced=0,total=0,verified=0;
@@ -1150,11 +1165,11 @@ function auditPricing(weeks){
   }
   const standalone=buyForWeek(plans[w],new Map(),w+1,{recordUnknown:false});
   for(const item of standalone.purchases.values()){
-   const amount=modeledCost(item);if(amount!==null)baseline+=amount;
+   const amount=modeledCost(item);if(amount!==null)baseline+=amount;else missing.add(`${item.name} (baseline)`);
   }
  }
  for(const x of unknownQuantities.filter(x=>x.week<=weeks))review.push(`${x.name} (${x.recipe})`);
- const complete=total>0&&priced===total&&review.length===0;
+ const complete=total>0&&priced===total&&review.length===0&&missing.size===0;
  return {cost,baseline,savings:complete?Math.max(0,baseline-cost):null,priced,total,verified,missing:[...missing],review,complete};
 }
 function purchaseEstimate(){return auditPricing(activeWeeks());}
@@ -1205,7 +1220,7 @@ function renderSavings(){
  $('lifetime-savings').textContent=valid.length?fmt(valid.reduce((sum,h)=>sum+Number(h.estimatedSavings),0)):'Not available';
  renderUpgradeSavings();
  const issues=[...x.missing,...x.review].slice(0,12);
- $('price-coverage').textContent=`${x.priced}/${x.total} purchases priced (${x.verified} with published price listings). ${x.review.length} recipe quantities need review. ${x.complete?'All measured purchases priced; savings remain illustrative.':'Cost shown is a partial subtotal, NOT a full grocery estimate. Savings withheld until all purchases can be priced.'}${issues.length?' Needs review: '+issues.join('; ')+(x.missing.length+x.review.length>12?'…':''):''}`;
+ $('price-coverage').textContent=`${x.priced}/${x.total} purchases priced (${x.verified} with non-illustrative price entries). ${x.review.length} recipe quantities need review. ${x.complete?'All measured purchases priced; savings remain illustrative.':'Cost shown is a partial subtotal, NOT a full grocery estimate. Savings withheld until all purchases can be priced.'}${issues.length?' Needs review: '+issues.join('; ')+(x.missing.length+x.review.length>12?'…':''):''}`;
 }
 // Conservative week-level usability windows, not food-safety guarantees.
 function storageWeeks(name){
@@ -1272,7 +1287,7 @@ function scaledRequirements(meal, servings) {
   return getIngredients(meal).filter(x=>!isCookingWater(x.name)).map(x=>{
     const parsed=parseMeasurement(x.name,x.measure,x.packageSize);
     const quantity=parsed ? normalizeShoppingQuantity(x.name,parsed) : null;
-    return {name:x.name,original:x.original,measure:x.measure,quantity:quantity?{...quantity,amount:quantity.amount*factor}:null};
+    return {name:priceKey(x.name),original:x.original,measure:x.measure,quantity:quantity?{...quantity,amount:quantity.amount*factor}:null};
   });
 }
 function keyFor(name,quantity) {return `${name}|${quantity.type}|${quantity.unit||''}`;}
