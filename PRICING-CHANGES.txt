@@ -1,0 +1,18 @@
+Yes Chef! - pricing integrity update
+
+Changes:
+- Explicit alias-to-product categorization for common ingredient variations.
+- Strict measurement compatibility checks before assigning a price.
+- Unmatched ingredients, unsupported conversions, and missing recipe quantities are flagged rather than silently priced as zero.
+- Current grocery cost is labeled as a PARTIAL SUBTOTAL if coverage is incomplete.
+- Savings and upsell savings are withheld when relevant price or quantity coverage is incomplete.
+- Displays missing-item examples in the Insights coverage note.
+
+Limitations:
+- Most grocery-prices.json entries are illustrative assumptions, NOT verified Whole Foods prices.
+- This is not a validated grocery basket or final actual-spend estimate.
+- Package inventory and perishability modeling remain approximate and need end-to-end QA.
+- Historical savings previously stored in browser may contain estimates from older calculation logic.
+- Review the recipe quantities and fill missing prices with documented product listings before making factual savings claims.
+
+Upload all project files to your GitHub Pages publishing folder; keep filenames unchanged.
